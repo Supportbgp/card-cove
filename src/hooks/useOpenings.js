@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dbLoadOpenings, dbUpsertOpening, dbDeleteOpening } from '../lib/openingsDb.js';
+import { dbLoadOpenings, dbLoadOpening, dbUpsertOpening, dbDeleteOpening } from '../lib/openingsDb.js';
 import { dbInsertSortingItems } from '../lib/db.js';
 import { buildSortingItemsFromOpening, fillGameFromOpening, openingLabel } from '../lib/openingUtils.js';
 
@@ -42,6 +42,21 @@ export function useOpenings({ enabled, toast, setSorting }) {
   async function save(draft, onProgress = () => {}) {
     let toSave = { ...draft };
     let movedCount = 0;
+    let alreadySent = false;
+    // Re-read an existing opening first, so a screen with an out-of-date
+    // copy can't send the pulls to Sorting twice (phase25_sorting_sent_guard.sql).
+    if (toSave.id && toSave.status === 'done' && !toSave.movedToSorting) {
+      const fresh = await dbLoadOpening(toSave.id);
+      if (!fresh) {
+        toast("Couldn't check whether this opening's pulls were already sent to Sorting, so nothing was saved. Try again.", true);
+        return null;
+      }
+      if (fresh.movedToSorting) {
+        toSave.movedToSorting = true;
+        onProgress({ movedToSorting: true });
+        alreadySent = true;
+      }
+    }
     if (toSave.status === 'done' && !toSave.movedToSorting) {
       if (!toSave.id) {
         const first = await dbUpsertOpening({ ...toSave, status: 'open', movedToSorting: false }, toast);
@@ -72,7 +87,9 @@ export function useOpenings({ enabled, toast, setSorting }) {
     const saved = await dbUpsertOpening(toSave, toast);
     if (!saved) return null;
     upsertLocal(saved);
-    toast(`${openingLabel(saved)} saved` + (movedCount ? `, ${movedCount} pull(s) moved to Sorting` : ''));
+    toast(`${openingLabel(saved)} saved`
+      + (movedCount ? `, ${movedCount} pull(s) moved to Sorting` : '')
+      + (alreadySent ? ". Its pulls were already sent to Sorting earlier, so they weren't sent again" : ''));
     return saved;
   }
 

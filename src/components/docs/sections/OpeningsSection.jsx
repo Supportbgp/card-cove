@@ -56,7 +56,7 @@ export default function OpeningsSection() {
         Every pull needs a Game before Done (otherwise it would land in
         Catalog as "Other"). Setting the opening's own Game fills it in for
         any pull that doesn't have one. After Done, edits to the opening only
-        change this record, not the cards already in Sorting or Catalog.
+        change this record, not the cards already in Sorting or Catalog. The pulls are only ever sent once, even if the opening is saved again from another screen.
       </DocsCallout>
     </DocsSection>
   );

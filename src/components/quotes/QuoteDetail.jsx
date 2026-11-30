@@ -23,6 +23,14 @@ const OFFER_STATUS_OPTIONS = [
 export default function QuoteDetail({ quote, catalog, wantRequests, hotIndex, locations, multipliers, tierSettings, onSave, onDelete, onClose }) {
   const { showConfirm } = useUI();
   const [draft, setDraft] = useState(() => ({ ...quote, items: quote.items.map(normalizeQuoteItem) }));
+  // When this screen was opened, the quote was last saved at this time. If
+  // the list's copy moves on (saved on another screen), say so here, and the
+  // save asks before putting this older copy over it (App.jsx handleSaveQuote).
+  const [openedUpdatedAt] = useState(() => (quote.id ? quote.updatedAt : null));
+  const changedElsewhere = !!quote.id && quote.updatedAt !== openedUpdatedAt;
+  // Once the cards are in Sorting the status can only switch between the
+  // two Accepted options (the database keeps it that way too).
+  const sentToSorting = !!(quote.movedToSorting || draft.movedToSorting);
   const [addMode, setAddMode] = useState(null); // null | 'scan' | 'import'
   const [saving, setSaving] = useState(false);
   const [printMode, setPrintMode] = useState(null); // null | 'quote' | 'release'
@@ -89,9 +97,9 @@ export default function QuoteDetail({ quote, catalog, wantRequests, hotIndex, lo
   async function handleSave() {
     if (missingGameBlocks) return;
     setSaving(true);
-    await onSave(draft);
+    const saved = await onSave(draft, { openedUpdatedAt });
     setSaving(false);
-    onClose();
+    if (saved) onClose();
   }
 
   async function handleDelete() {
@@ -129,6 +137,13 @@ export default function QuoteDetail({ quote, catalog, wantRequests, hotIndex, lo
           </div>
         </div>
         <div className="modal-body">
+          {changedElsewhere && !saving && (
+            <div className="status-line err quote-changed-elsewhere" role="alert">
+              This quote was saved on another screen after you opened it
+              {quote.movedToSorting ? ', and its cards were sent to Sorting' : ''}.
+              Close and reopen it to see the latest. Saving here would put this older copy over those changes.
+            </div>
+          )}
           <SectionHeader title="Quote details" open={openSections.details} onToggle={() => toggleSection('details')} />
           {openSections.details && (
           <div className="form-section">
@@ -316,8 +331,13 @@ export default function QuoteDetail({ quote, catalog, wantRequests, hotIndex, lo
               <div className="field-group">
                 <label>Offer status</label>
                 <select value={draft.offerStatus || ''} onChange={(e) => set('offerStatus', e.target.value || null)}>
-                  {OFFER_STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {OFFER_STATUS_OPTIONS
+                    .filter(o => !sentToSorting || o.value.startsWith('accepted_'))
+                    .map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
+                {sentToSorting && (
+                  <div className="opening-hint">Its cards are already in Sorting, so it stays accepted (Cash or Store Credit).</div>
+                )}
               </div>
               <div className="field-group">
                 <label>Payout amount ($)</label>

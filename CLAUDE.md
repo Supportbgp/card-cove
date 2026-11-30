@@ -7009,6 +7009,70 @@ is typed in**; each pull's **Cost is the sealed value split by value**;
 **Requires running `phase24_openings.sql`** (staging first). No Edge
 Function deploy.
 
+## Quote sent to Sorting twice (Quote #138), and the guard against it
+
+Staff report (2026-11-30): an accepted collection "undid itself", and
+accepting it again put all its cards in Sorting a second time. Traced with
+four read-only queries before changing anything (quote row, its Sorting
+rows, its Catalog rows by `source_quote_id`, and their `catalog_history`):
+
+- Quote #138 was created Nov 27; its 86 cards reached Catalog on Nov 28
+  (all still there, none deleted or sold); on Nov 29 at 11:56:58 PM
+  Caracas **one Save** (the quote's `updated_at` and the new Sorting rows
+  are a tenth of a second apart) sent all 86 lines to Sorting again.
+- Cause: a quote screen never refreshes once open, and a save writes the
+  whole quote. A screen holding a copy from before the acceptance (open on
+  another device, or saved over the quote earlier from one) saw "in
+  progress, not sent", and re-accepting sent everything again. Quotes have
+  no change history, so which of the two can't be told apart; the fix
+  covers both.
+- Also seen, unrelated: the device that sorted the first batch had a clock
+  ~1 h 57 min slow (SKU/`last_updated` 18:45 UTC vs. history 20:43 UTC, the
+  same gap for two inserts 26 s apart). Times a slow device writes (sales,
+  sold dates) are off by that much in Reports.
+
+The fix:
+
+- **`phase25_sorting_sent_guard.sql`**: BEFORE UPDATE triggers on `quotes`
+  and `openings`. Once `converted_to_catalog` / `moved_to_sorting` is true
+  it stays true, an accepted quote can't go back to blank or rejected
+  (switching Cash/Store Credit is still allowed), and a sent opening stays
+  Done. Holds for any save from any version of the app. Other fields still
+  save. Verified on a throwaway local Postgres, run twice: a stale upsert,
+  rejected, blank and the store-credit switch.
+- **Re-check before sending** (`handleSaveQuote` in `App.jsx`, `save` in
+  `useOpenings`): an existing quote/opening is re-read (`dbLoadQuote`/
+  `dbLoadOpening`) before its cards go to Sorting. Already sent → nothing
+  is sent again, and the toast says so; can't read it → nothing is saved
+  (error toast) rather than risking a second batch.
+- **Changed-elsewhere warning** (quotes): `QuoteDetail` remembers the
+  quote's `updated_at` when opened. If the list's copy changes (realtime)
+  it shows a red note; and Save compares against the fresh row and asks
+  ("Save over newer changes?") before putting the older copy over it.
+  Cancel keeps the screen open. Compared by equality, so a device with a
+  wrong clock doesn't matter. Openings have no `updated_at`, so they get
+  the re-check and the trigger, not the warning.
+- `QuoteDetail` now only closes after a save that went through (it closed
+  even on a failed save before).
+- Review follow-ups: once a quote's cards are sent, its Offer status
+  dropdown only offers the two Accepted options (the trigger would keep
+  Accepted anyway, silently); saving a stale copy of a quote deleted on
+  another screen is refused instead of bringing it back (`dbLoadQuote`
+  returns false for a missing row, null for a read error). **Not covered**:
+  two screens accepting the same quote within the same second can still
+  both send it; closing that would need a claim-then-insert that the
+  trigger can't undo if the insert fails, so it was left.
+- Tests: `e2e/quote-sorting-guard.spec.js` (Desktop + Mobile: a copy
+  opened before another device accepted it asks first and sends nothing;
+  Cancel saves nothing) and a new `e2e/openings.spec.js` case. Staff docs:
+  a paragraph in `QuoteSection.jsx` and a sentence in
+  `OpeningsSection.jsx`.
+- Cleanup of #138's second batch was a one-off delete in the SQL Editor
+  (by `quote_id` and that batch's `created_at`), done by the user.
+
+**Requires running `phase25_sorting_sent_guard.sql`** (production; no
+staging available). No Edge Function deploy.
+
 ## Dev skills and review rules
 
 Tools added for design and security work (2026-11-03), checked against
