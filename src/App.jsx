@@ -12,7 +12,7 @@ import {
   dbLoadPriceAlerts, dbAcknowledgePriceAlerts, dbLoadPriceTrackingSettings, dbSavePriceTrackingSettings,
   dbLoadPublicBinders, dbSetPublicBinders,
   dbLoadWantRequests, dbSaveWantRequest, dbSetWantStatus,
-  dbLoadQuotes, dbUpsertQuote, dbDeleteQuote, dbLoadQuoteSettings, dbSaveQuoteSettings,
+  dbLoadQuotes, dbLoadQuote, dbUpsertQuote, dbDeleteQuote, dbLoadQuoteSettings, dbSaveQuoteSettings,
   dbLoadSortingQueue, dbInsertSortingItems, dbDeleteSortingItem,
 } from './lib/db.js';
 import {
@@ -57,7 +57,7 @@ const TABS = [
 ];
 
 export default function App() {
-  const { toast } = useUI();
+  const { toast, showConfirm } = useUI();
   const [signedIn, setSignedIn] = useState(false);
   // Whether the login is marked as staff (CLAUDE.md "Staff-only access").
   // Data only loads for staff; any other login gets NoStaffAccess.
@@ -672,10 +672,35 @@ export default function App() {
   // opts.quiet skips the "Quote #N saved" toast (the quote import shows one
   // summary for the whole file instead); opts.result, if given, gets
   // movedCount, the number of cards actually sent to Sorting.
+  // Quote #138 (CLAUDE.md "Quote sent to Sorting twice"): a screen with an
+  // out-of-date copy must not send the cards to Sorting again, so an
+  // existing quote is re-read first. opts.openedUpdatedAt (from QuoteDetail)
+  // asks before saving over changes made on another screen.
   async function handleSaveQuote(quoteDraft, opts = {}) {
     let toSave = { ...quoteDraft };
     const isAccepted = toSave.offerStatus === 'accepted_cash' || toSave.offerStatus === 'accepted_store_credit';
     let movedCount = 0;
+    let alreadySent = false;
+    const fresh = toSave.id ? await dbLoadQuote(toSave.id) : null;
+    if (fresh === false) {
+      toast("This quote was deleted on another screen, so it wasn't saved.", true);
+      return null;
+    }
+    if (fresh && opts.openedUpdatedAt != null && fresh.updatedAt !== opts.openedUpdatedAt) {
+      const ok = await showConfirm(
+        `Quote #${fresh.quoteNumber} was changed on another screen after you opened it`
+        + (fresh.movedToSorting ? ', and its cards were already sent to Sorting' : '')
+        + '. Saving puts your version over those changes. Close and reopen the quote to see the latest instead.',
+        'Save over newer changes?',
+      );
+      if (!ok) return null;
+    }
+    if (fresh && fresh.movedToSorting) toSave.movedToSorting = true;
+    if (isAccepted && !toSave.movedToSorting && toSave.id && !fresh) {
+      toast("Couldn't check whether this quote's cards were already sent to Sorting, so nothing was saved. Try again.", true);
+      return null;
+    }
+    if (isAccepted && quoteDraft.id && !quoteDraft.movedToSorting && toSave.movedToSorting) alreadySent = true;
     if (isAccepted && !toSave.movedToSorting) {
       // A brand-new quote accepted in its first save (or imported already
       // accepted) has no id yet. The Sorting rows need it so the cards
@@ -720,7 +745,8 @@ export default function App() {
       });
       if (!opts.quiet) {
         toast(`Quote #${saved.quoteNumber} saved`
-          + (movedCount ? ` — ${movedCount} item(s) moved to Sorting` : ''));
+          + (movedCount ? ` — ${movedCount} item(s) moved to Sorting` : '')
+          + (alreadySent ? ". Its cards were already sent to Sorting earlier, so they weren't sent again" : ''));
       }
     }
     if (opts.result) opts.result.movedCount = saved ? movedCount : 0;

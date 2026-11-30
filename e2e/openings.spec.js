@@ -145,3 +145,18 @@ test('an in-progress opening can be saved, found again and finished later; Done 
   expect(db.sorting_queue.map(r => r.game)).toEqual(['Pokemon', 'Pokemon']);
   await expect(page.locator('.tab', { hasText: 'Openings' }).locator('.count')).toHaveText('0');
 });
+
+test('an out-of-date opening screen never sends the pulls to Sorting a second time', async ({ page }) => {
+  await startOpening(page);
+  await addPulls(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.modal-head .name')).toHaveCount(0);
+  await activePanel(page).locator('table tbody tr').first().click();
+  // Another device finishes it in the meantime.
+  await page.evaluate(() => { const o = window.__HARNESS_DB__.openings[0]; o.status = 'done'; o.moved_to_sorting = true; });
+  await page.locator('#op-status').selectOption('done');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText("so they weren't sent again")).toBeVisible();
+  const db = await page.evaluate(() => window.__HARNESS_DB__);
+  expect(db.sorting_queue).toHaveLength(0);
+});

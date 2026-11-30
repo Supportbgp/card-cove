@@ -597,6 +597,16 @@ export async function dbUpsertQuote(quote, toast) {
   return rowToQuote(data);
 }
 
+// One quote as it is in the database right now: the quote, false if it no
+// longer exists (deleted elsewhere), or null if it couldn't be read. Used
+// right before a save, so a screen with an out-of-date copy can't send its
+// cards to Sorting twice (phase25_sorting_sent_guard.sql).
+export async function dbLoadQuote(id) {
+  const { data, error } = await supabaseClient.from('quotes').select('*').eq('id', id).maybeSingle();
+  if (error) return null;
+  return data ? rowToQuote(data) : false;
+}
+
 export async function dbDeleteQuote(id, toast) {
   const { error } = await supabaseClient.from('quotes').delete().eq('id', id);
   if (error) toast('Delete failed: ' + error.message, true);

@@ -160,6 +160,14 @@ export default function QuoteSection() {
         names the cards that are missing one (their Game box is outlined in
         red). An in-progress quote can still be saved without one.
       </p>
+      <p>
+        A quote's cards only ever go to Sorting once. If the quote was saved
+        on another computer or phone after you opened it, a red note says so
+        and Save asks before putting your older copy over it; the safest
+        thing is to close it and open it again. And once the cards have been
+        sent, saving the quote again (even from an out-of-date screen) never
+        sends them a second time or turns the quote back to in progress.
+      </p>
 
       <h3>Release form info</h3>
       <p>

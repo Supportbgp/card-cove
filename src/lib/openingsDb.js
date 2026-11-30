@@ -65,6 +65,13 @@ export async function dbUpsertOpening(opening, toast) {
   return rowToOpening(data);
 }
 
+// Same as dbLoadQuote: re-read before sending pulls to Sorting.
+export async function dbLoadOpening(id) {
+  const { data, error } = await supabaseClient.from('openings').select('*').eq('id', id).maybeSingle();
+  if (error || !data) return null;
+  return rowToOpening(data);
+}
+
 export async function dbDeleteOpening(id, toast) {
   const { error } = await supabaseClient.from('openings').delete().eq('id', id);
   if (error) {
