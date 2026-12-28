@@ -688,11 +688,17 @@ const CONFIDENCE_RANK = { low: 0, medium: 1, high: 2 };
 // scanner can ask "is this card already in the stack?" one card at a time
 // with exactly the same rule. null = not safe to merge (no name or no
 // number captured — see mergeScanDuplicates for why Name alone isn't enough).
+// These games print the set code with the number ("OP01-001", "OGN-310/298").
+// A scan reads just the number, a picked search result has the whole code.
+const CODED_NUMBER_GAMES = new Set(["One Piece", "Riftbound", "Gundam"]);
+
 export function scanDuplicateKey(row) {
   const name = ((row && row.name) || "").trim().toLowerCase();
   // Leading zeros are an OCR/formatting detail, not a different print —
   // "0451" and "451" should still be recognized as the same number.
-  const number = ((row && row.number) || "").trim().replace(/^0+(?=\d)/, "");
+  let number = ((row && row.number) || "").trim();
+  if (row && CODED_NUMBER_GAMES.has(row.game)) number = number.split("/")[0].replace(/^.*-/, "").trim();
+  number = number.replace(/^0+(?=\d)/, "");
   return name && number ? `${row.game}::${name}::${number}` : null;
 }
 

@@ -54,13 +54,13 @@ describe('setsToRead', () => {
 describe('referenceRows', () => {
   it('keeps single cards only, with the day\'s price', () => {
     const products = [
-      { productId: 7, name: 'Usopp', extendedData: ext('EB06-042', 'C') },
+      { productId: 7, name: 'Usopp', imageCount: 1, extendedData: ext('EB06-042', 'C') },
       { productId: 8, name: 'Booster Box', extendedData: [] },
-      { productId: 9, name: 'Nami', extendedData: ext('EB06-043', 'R') },
+      { productId: 9, name: 'Nami', imageCount: 0, extendedData: ext('EB06-043', 'R') },
     ];
     expect(referenceRows(products, 'One Piece', new Map([[7, 0.5]]))).toEqual([
-      { id: 7, name: 'Usopp', number: 'EB06-042', rarity: 'Common', price: 0.5 },
-      { id: 9, name: 'Nami', number: 'EB06-043', rarity: 'Rare', price: null },
+      { id: 7, name: 'Usopp', number: 'EB06-042', rarity: 'Common', price: 0.5, has_picture: true },
+      { id: 9, name: 'Nami', number: 'EB06-043', rarity: 'Rare', price: null, has_picture: false },
     ]);
   });
 });

@@ -31,7 +31,9 @@ create table if not exists public.card_reference (
   price numeric(9, 2),              -- Near Mint market price
   name text not null,
   number text not null,             -- as printed: 'OP09-001', '109a/167'
-  rarity text not null default ''   -- the app's own rarity names
+  rarity text not null default '',  -- the app's own rarity names
+  -- TCGplayer has no picture for about 3% of cards (mostly event promos).
+  has_picture boolean not null default true
 ) with (fillfactor = 90);           -- room to update a price in place
 
 alter table public.card_reference_sets enable row level security;
@@ -66,14 +68,15 @@ begin
     game = excluded.game, name = excluded.name, code = excluded.code,
     modified_on = excluded.modified_on, priced_products = excluded.priced_products;
 
-  insert into public.card_reference as c (id, set_id, price, name, number, rarity)
-  select x.id, (p_set->>'id')::int, x.price, x.name, x.number, coalesce(x.rarity, '')
-  from jsonb_to_recordset(p_cards) as x(id int, price numeric, name text, number text, rarity text)
+  insert into public.card_reference as c (id, set_id, price, name, number, rarity, has_picture)
+  select x.id, (p_set->>'id')::int, x.price, x.name, x.number, coalesce(x.rarity, ''), coalesce(x.has_picture, true)
+  from jsonb_to_recordset(p_cards) as x(id int, price numeric, name text, number text, rarity text, has_picture boolean)
   on conflict (id) do update set
     set_id = excluded.set_id, price = coalesce(excluded.price, c.price),
-    name = excluded.name, number = excluded.number, rarity = excluded.rarity
-  where (c.set_id, c.price, c.name, c.number, c.rarity) is distinct from
-        (excluded.set_id, coalesce(excluded.price, c.price), excluded.name, excluded.number, excluded.rarity);
+    name = excluded.name, number = excluded.number, rarity = excluded.rarity,
+    has_picture = excluded.has_picture
+  where (c.set_id, c.price, c.name, c.number, c.rarity, c.has_picture) is distinct from
+        (excluded.set_id, coalesce(excluded.price, c.price), excluded.name, excluded.number, excluded.rarity, excluded.has_picture);
   get diagnostics n = row_count;
 
   delete from public.card_reference c
@@ -145,7 +148,7 @@ create or replace function public.card_reference_search(
   p_game text, p_name text, p_number text default '', p_set text default '',
   p_rarity text default '', p_printing text default '', p_limit int default 20
 )
-returns table (id int, name text, number text, set_name text, rarity text, price numeric, basis text)
+returns table (id int, name text, number text, set_name text, rarity text, price numeric, has_picture boolean, basis text)
 language plpgsql
 stable
 set search_path = ''
@@ -157,7 +160,7 @@ declare
   code text;       -- a full printed code: 'OP12-030'
   num text;        -- just the number part: '30'
   base text;       -- the name without notes, code or number
-  k text; k_dash text;
+  k text; k_dash text; k_whole text;
   raw_key text := public.card_reference_key(p_name);
   set_key text := public.card_reference_key(regexp_replace(coalesce(p_set, ''), '\([^)]*\)', ' ', 'g'));
   set_codes text[];
@@ -175,10 +178,19 @@ begin
   if base ~ ('\S.*' || code_re) then
     base := regexp_replace(base, code_re || '.*$', '');
   end if;
-  num := coalesce(nullif(trim(p_number), ''), nullif(code, ''),
-    (regexp_match(base, '\s-?\s*#?([0-9]+(?:/[0-9]+)?)\s*$'))[1],
-    (regexp_match(raw, '\(([0-9]{1,4})\)'))[1], '');
-  base := regexp_replace(base, '\s*-?\s*#?[0-9]+(/[0-9]+)?\s*$', '');
+  num := coalesce(nullif(trim(p_number), ''), nullif(code, ''));
+  -- A number at the end is the collector number ("Nami 016"), unless a
+  -- card is really called that ("Mr. 1", "Baby 5").
+  k_whole := public.card_reference_key(base);
+  if base !~ '[0-9]\s*$' or not exists (
+    select 1 from public.card_reference c join public.card_reference_sets s on s.id = c.set_id
+    where s.game = p_game and public.card_reference_key(regexp_replace(regexp_replace(
+      c.name, '\([^)]*\)|\[[^\]]*\]', ' ', 'g'), code_re, ' ', 'g')) = k_whole
+  ) then
+    num := coalesce(num, (regexp_match(base, '\s-?\s*#?([0-9]+(?:/[0-9]+)?)\s*$'))[1]);
+    base := regexp_replace(base, '\s*-?\s*#?[0-9]+(/[0-9]+)?\s*$', '');
+  end if;
+  num := coalesce(num, (regexp_match(raw, '\(([0-9]{1,4})\)'))[1], '');
   num := ltrim(lower(regexp_replace(split_part(num, '/', 1), '^.*-', '')), '0# ');
 
   k := public.card_reference_key(base);
@@ -244,7 +256,10 @@ begin
         when lower(split_part(n.number, '-', 1)) = any(set_codes) then 1
         else 0
       end as set_match
-    from numbered n where n.number_match = n.best_number
+    from numbered n
+    -- When only part of our name matched, a bare number proves little, so it
+    -- orders the results instead of narrowing them.
+    where n.number_match = n.best_number or (n.best_name = 1 and n.best_number < 2)
   ), narrowed as (
     select i.*, max(i.set_match) over () as best_set from in_set i
   ), scored as (
@@ -265,12 +280,15 @@ begin
     from scored s
     -- A full-name match only counts first when the name says which version
     -- it is, or nothing (Printing) asks for another one.
-    window w as (order by (s.name_match = 5 and (want = '{}' or raw ~ '[(\[]')) desc, (s.name_match = 4) desc, s.rarity_match desc, s.notes_match desc)
+    window w as (order by (case when s.name_match = 1 then length(s.key) else 0 end) desc, s.number_match desc,
+      (s.name_match = 5 and (want = '{}' or raw ~ '[(\[]')) desc, (s.name_match = 4) desc, s.rarity_match desc, s.notes_match desc)
   )
-  select r.id, r.name, r.number, r.set_name, r.rarity, r.price,
+  select r.id, r.name, r.number, r.set_name, r.rarity, r.price, r.has_picture,
     case
       when count(*) filter (where r.place = 1) over () > 1 then 'guess'
-      when r.best_number > 0 and r.name_match > 0 then 'number'
+      -- We were given a number and no card with this name has it.
+      when num <> '' and r.number_match = 0 then 'guess'
+      when r.number_match = 2 and r.name_match > 0 or r.number_match = 1 and r.name_match > 1 then 'number'
       when r.name_match >= 3 and r.best_set > 0 then 'set'
       when r.name_match = 5 or (r.name_match >= 3 and r.total = 1) then 'only_print'
       else 'guess'
@@ -286,6 +304,33 @@ revoke all on function public.card_reference_search(text, text, text, text, text
 grant execute on function public.card_reference_save_set(jsonb, jsonb) to service_role;
 grant execute on function public.card_reference_set_prices(jsonb) to service_role;
 grant execute on function public.card_reference_search(text, text, text, text, text, text, int) to authenticated, service_role;
+
+-- Prices logged for these games before 2026-12-24 came from Egman's first
+-- name match, often another print, so comparing them with ours would show
+-- climbs that never happened. Same view as phase21, without those rows.
+create or replace view public.price_movers with (security_invoker = true) as
+with recent as (
+  select sku, name, game, price, checked_at
+  from public.price_history
+  where checked_at >= now() - interval '30 days'
+    and (game not in ('One Piece', 'Riftbound', 'Gundam') or checked_at >= '2026-12-24')
+),
+first_seen as (
+  select distinct on (sku) sku, price as first_price, checked_at as first_at
+  from recent order by sku, checked_at asc
+),
+last_seen as (
+  select distinct on (sku) sku, name, game, price as last_price, checked_at as last_at
+  from recent order by sku, checked_at desc
+)
+select l.sku, l.name, l.game, f.first_price, l.last_price, f.first_at, l.last_at,
+  round((l.last_price - f.first_price) / nullif(f.first_price, 0) * 100, 1) as pct_change
+from last_seen l
+join first_seen f using (sku)
+where l.last_at - f.first_at >= interval '7 days';
+
+revoke all on public.price_movers from anon;
+grant select on public.price_movers to authenticated;
 
 -- So the app sees the new table right away.
 notify pgrst, 'reload schema';

@@ -701,6 +701,12 @@ describe('card_reference searches (One Piece / Riftbound / Gundam)', () => {
     expect(results[1].price).toBeNull();
   });
 
+  it('leaves out cards TCGplayer has no picture of', async () => {
+    rpcMock.mockResolvedValueOnce({ data: [{ ...row, id: 5, has_picture: false }, { ...row, has_picture: true }], error: null });
+    const results = await searchGundam('GQuuuuuuX');
+    expect(results.map(r => r.listingUrl)).toEqual(['https://www.tcgplayer.com/product/724327']);
+  });
+
   it('throws when the search fails, so an outage is not reported as "no matches"', async () => {
     rpcMock.mockResolvedValueOnce({ data: null, error: { message: 'network' } });
     await expect(searchOnePiece('Luffy')).rejects.toThrow('network');

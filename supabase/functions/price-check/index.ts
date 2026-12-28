@@ -459,12 +459,18 @@ async function referencePrice(item, admin) {
   });
   if (error) return { price: null, reason: "fetch_failed" };
   const card = (data || [])[0];
-  if (!card) return { price: null, reason: "no_match" };
+  if (!card) {
+    // No cards at all for this game means our copy was never filled, not
+    // that this one card is unknown: the workflow fails the run on that.
+    const { count, error: countError } = await admin.from("card_reference_sets")
+      .select("id", { count: "exact", head: true }).eq("game", item.game);
+    return { price: null, reason: countError || !count ? "fetch_failed" : "no_match" };
+  }
   return {
     price: card.price == null ? null : Number(card.price), reason: card.price == null ? "no_price" : null,
     match: {
       name: card.name, set: card.set_name, number: card.number,
-      image: `https://tcgplayer-cdn.tcgplayer.com/product/${card.id}_200w.jpg`,
+      image: card.has_picture === false ? "" : `https://tcgplayer-cdn.tcgplayer.com/product/${card.id}_200w.jpg`,
       url: `https://www.tcgplayer.com/product/${card.id}`, basis: card.basis,
     },
   };

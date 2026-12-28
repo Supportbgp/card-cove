@@ -676,7 +676,9 @@ async function referenceQuery(game, name, setHint, rarityHint, numberHint) {
     p_set: (setHint || '').trim(), p_rarity: (rarityHint || '').trim(),
   });
   if (error) throw new Error(`Card search failed: ${error.message}`);
-  return (data || []).map(c => ({
+  // Cards TCGplayer has no picture of are left out, as in the other games:
+  // results are picked by picture.
+  return (data || []).filter(c => c.has_picture !== false).map(c => ({
     url: `https://tcgplayer-cdn.tcgplayer.com/product/${c.id}_400w.jpg`,
     // A third of the size: enough for the grid of results to pick from.
     thumb: `https://tcgplayer-cdn.tcgplayer.com/product/${c.id}_200w.jpg`,

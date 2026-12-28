@@ -7109,7 +7109,16 @@ history.**
   Its `basis` for the first row (`number`/`set`/`only_print`/`guess`) means
   a price spike on a guessed print is no longer raised as an alert for
   these games either (same rule as Pokemon). On the 35 real names the
-  Dec 27 run failed on, 26 resolved to one exact print.
+  Dec 27 run failed on, 26 resolved to one exact print. A number at the
+  end of a name is read as the collector number unless a card is really
+  called that ("Mr. 1", "Baby 5"); a given number that no card with that
+  name has always makes the match a `guess`.
+- **`price_movers`** (phase21's view) is redefined in phase27 to skip these
+  games' prices from before 2026-12-24: Egman's were often another print's,
+  which would have shown as price climbs.
+- **Cards without a picture** (395, mostly event promos): `has_picture` is
+  false, the app's search leaves them out (results are picked by picture),
+  and `price-check` still prices them.
 - **Rarities** are stored in the app's names (`appRarity`). TCGplayer keeps
   the base rarity on "(SP)"/"(Manga)" prints, so those come from the name;
   Gundam's "LR+"/"LR++" are Legend Rare (the alternate art is in the name).
@@ -7120,7 +7129,7 @@ history.**
   picture is the 400px one. No saved card used Egman's pictures (checked).
 - **`price-check.yml` now fails** when a game had 3+ failed requests and not
   one price, naming the game: Egman's outage went unnoticed because it
-  didn't. `price-check` returns `checkedByGame` for this.
+  didn't. An empty `card_reference` counts as failed requests too. `price-check` returns `checkedByGame` for this.
 - **Gundam tournaments** come from Limitless now: far fewer lists (9 events
   in 30 days vs ~1,460 decklists), so fewer Sought after notices.
 - Tests: `reference.test.js`, `cardSearch.test.js`,

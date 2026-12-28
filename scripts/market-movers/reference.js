@@ -68,6 +68,7 @@ export function referenceRows(products, game, prices) {
     const rarity = (p.extendedData || []).find(e => e?.name === 'Rarity')?.value;
     rows.push({
       id: p.productId, name, number, rarity: appRarity(game, rarity, name), price: prices.get(p.productId) ?? null,
+      has_picture: p.imageCount !== 0,
     });
   }
   return rows;
