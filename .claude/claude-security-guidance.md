@@ -67,11 +67,15 @@ any of these rules.
   details from any source.
 - `market-check.yml` runs `scripts/market-movers/run.js` with the
   service-role key in env only: the script must never print it, and it
-  only writes `market_movers` (upsert + delete of stale rows per game).
+  only writes `market_movers` (upsert + delete of stale rows per game) and
+  `card_reference`/`card_reference_sets` (through the two write functions in
+  phase27, which only `service_role` may execute; keep it that way). Staff
+  read those tables through `card_reference_search`, which must stay
+  security invoker so the tables' staff-only rule applies.
   TCGplayer links it stores must stay `https://www.tcgplayer.com/` ones,
   and the app still renders them through `safeHttpUrl`.
 - Don't send secrets, tokens or customer data to third-party card APIs
-  (Scryfall, TCGdex, YGOPRODeck, Lorcast, Egman, swu-db, Limitless,
+  (Scryfall, TCGdex, YGOPRODeck, Lorcast, swu-db, Limitless,
   TopDeck.gg, Yu-Gi-Oh! Meta, SWU Meta Stats, TCGCSV, GitHub raw); they
   get card names and set/number hints only.
 

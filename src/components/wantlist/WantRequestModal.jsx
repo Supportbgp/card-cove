@@ -133,7 +133,7 @@ export default function WantRequestModal({ want, onSave, onClose }) {
             {results && results.length > 0 && (
               <div className="img-candidates">
                 {results.map((r, i) => (
-                  <img key={i} src={r.url} title={r.label} alt={r.label} onClick={() => pick(r)} />
+                  <img key={i} src={r.thumb || r.url} title={r.label} alt={r.label} onClick={() => pick(r)} />
                 ))}
               </div>
             )}

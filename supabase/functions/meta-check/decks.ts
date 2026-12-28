@@ -159,27 +159,6 @@ export function tallyRows(tally: Tally, minSharePct = 5, cap = 400) {
     .map(([, c]) => ({ nameKey: c.nameKey, code: c.code, name: c.name, decks: c.decks, copies: c.copies }));
 }
 
-// Egman's deckbuilder (deckbuilder.egmanevents.com): a decklist is a link
-// whose "deck" parameter lists "CODE:COUNT" pairs ("GD05-069:4,ST12-013:1").
-// Names come from the same site's card list, by code.
-export function egmanDeckCards(url: unknown, nameByCode: Map<string, string>): DeckCard[] {
-  const out: DeckCard[] = [];
-  let deck = "";
-  try {
-    deck = new URL(String(url ?? "")).searchParams.get("deck") || "";
-  } catch {
-    return out;
-  }
-  // Pairs are comma-separated; a few real links use "|" instead.
-  for (const part of deck.split(/[,|]/)) {
-    const m = part.trim().match(/^([A-Za-z0-9]+-[A-Za-z0-9]+):(\d+)$/);
-    if (!m) continue;
-    const code = cardCode("", m[1]);
-    addCard(out, nameByCode.get(code) || m[1], m[2], code);
-  }
-  return out;
-}
-
 // Yu-Gi-Oh! Meta (yugiohmeta.com /api/v1/top-decks): { main, extra, side:
 // [{ card: { name }, amount }] }.
 export function ygometaDeckCards(deck: unknown): DeckCard[] {

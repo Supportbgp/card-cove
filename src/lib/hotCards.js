@@ -28,7 +28,6 @@ export const META_MIN_CARD_VALUE = 2;
 export const META_SOURCES = {
   limitless: { label: 'Limitless', url: 'https://play.limitlesstcg.com' },
   topdeck: { label: 'TopDeck.gg', url: 'https://topdeck.gg' },
-  egman: { label: 'Egman Events', url: 'https://deckbuilder.egmanevents.com' },
   ygometa: { label: 'Yu-Gi-Oh! Meta', url: 'https://www.yugiohmeta.com' },
   swumeta: { label: 'SWU Meta Stats', url: 'https://swumetastats.com' },
   mtgo: { label: 'MTGO results (MTGODecklistCache)', url: 'https://github.com/Jiliac/MTGODecklistCache' },

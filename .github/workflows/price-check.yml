@@ -74,6 +74,7 @@ jobs:
           TOTAL_GUESSED=0
           TOTAL_ALERT_ERRORS=0
           BATCH_NUM=0
+          : > batches.jsonl
 
           while [ "$BATCH_NUM" -lt "$MAX_BATCHES" ]; do
             BATCH_NUM=$((BATCH_NUM + 1))
@@ -86,6 +87,7 @@ jobs:
               -H "Content-Type: application/json" \
               -d "{\"offset\": $OFFSET, \"limit\": $BATCH_SIZE}")
             echo "$RESPONSE"
+            echo "$RESPONSE" >> batches.jsonl
 
             BATCH_TOTAL=$(echo "$RESPONSE" | jq -r '.total // 0')
             BATCH_ATTEMPTED=$(echo "$RESPONSE" | jq -r '.attempted // 0')
@@ -114,3 +116,21 @@ jobs:
 
           echo "=== Combined totals across $BATCH_NUM batch(es) ==="
           echo "{\"checked\":$TOTAL_CHECKED,\"spikes\":$TOTAL_SPIKES,\"failed\":$TOTAL_FAILED,\"skippedForTime\":$TOTAL_SKIPPED,\"skippedJapanese\":$TOTAL_JP,\"guessedSpikes\":$TOTAL_GUESSED,\"alertInsertErrors\":$TOTAL_ALERT_ERRORS}"
+
+          # A game whose source is down fails every lookup while the run
+          # itself still "succeeds" (Egman's block went unnoticed for days
+          # that way), so say so and fail the run. Everything else was
+          # still checked and saved above.
+          DOWN=$(node -e '
+            const ok = {}, down = {};
+            for (const line of require("fs").readFileSync("batches.jsonl", "utf8").split("\n").filter(Boolean)) {
+              let r; try { r = JSON.parse(line); } catch { continue; }
+              for (const [g, n] of Object.entries(r.checkedByGame || {})) ok[g] = (ok[g] || 0) + n;
+              for (const [g, d] of Object.entries(r.failedDetail || {})) down[g] = (down[g] || 0) + (d.fetch_failed || 0);
+            }
+            console.log(Object.keys(down).filter((g) => down[g] >= 3 && !ok[g]).join(", "));
+          ')
+          if [ -n "$DOWN" ]; then
+            echo "::error::No price source answered for: $DOWN"
+            exit 1
+          fi

@@ -146,7 +146,7 @@ export async function searchScryfall(name, setHint, rarityHint, numberHint) {
   // code, so turning setHint into a set: filter would risk silently zeroing
   // out a correct match on a mismatch it can't detect — the same
   // "don't guess an external platform's exact capability" call made
-  // elsewhere in this file (see setHint's own use for the Egman-backed
+  // elsewhere in this file (see setHint's own use for the card_reference
   // games, where it's safe specifically because those responses carry a
   // real card_code field to match against). Accepted as a parameter anyway
   // so every entry in searchCardImage's dispatch table has the same
@@ -651,12 +651,9 @@ export async function searchYugioh(name, setHint, rarityHint, numberHint) {
   return preferRarity(results, rarityHint);
 }
 
-// One Piece, Riftbound, Gundam, and SWU's card databases either block direct
-// browser calls with no CORS headers (One Piece, SWU — confirmed by
-// live-testing fetch() from this app) or aren't a documented public API at
-// all (Riftbound, Gundam — via Egman's deckbuilder, used with his explicit
-// go-ahead). Routed through card-lookup-proxy (a Supabase Edge Function)
-// instead, which fetches server-side where CORS doesn't apply.
+// SWU's API sends no CORS headers (confirmed by live-testing fetch() from
+// this app), so it goes through card-lookup-proxy, a Supabase Edge Function,
+// which fetches server-side where CORS doesn't apply.
 async function proxyQuery(provider, query, setHint, rarityHint, numberHint) {
   const { data, error } = await supabaseClient.functions.invoke('card-lookup-proxy', {
     body: { provider, query, setHint: setHint || '', rarityHint: rarityHint || '', numberHint: numberHint || '' },
@@ -665,35 +662,43 @@ async function proxyQuery(provider, query, setHint, rarityHint, numberHint) {
   return data?.results || [];
 }
 
-// setHint is the item's own `set` field — for these games it also ends up
-// holding whatever printed set/card code the binder scanner read off the
-// card (e.g. "EXBP-008"), which is exactly what disambiguates prints that
-// otherwise share an identical name (Gundam's base-set generics, alt art,
-// promos). See card-lookup-proxy for how it's used. rarityHint is the same
-// idea, narrowed server-side there against a confirmed real `rarity` field
-// for these three games specifically (see card-lookup-proxy's egmanQuery) —
-// SWU has no confirmed rarity field, so it doesn't get one here either.
-// numberHint (One Piece only for now) is the card's own printed collector
-// number (the digits after the dash in e.g. "OP01-001") — egmanQuery matches
-// it against the suffix of the confirmed real `card_code` field. Riftbound/
-// Gundam don't pass it yet (their own parity sprints haven't happened), so
-// it's simply omitted for those calls below rather than guessed at.
-export async function searchOnePiece(name, setHint, rarityHint, numberHint) {
-  return await proxyQuery('onepiece', name.trim(), setHint, rarityHint, numberHint);
+// One Piece, Riftbound and Gundam: our own daily copy of TCGplayer's catalog
+// (card_reference, CLAUDE.md "Card reference: our own copy"). The database
+// does the matching and sends back only the best 20 rows; the picture and
+// the listing link are both built from the TCGplayer product id. Throws on a
+// failure, so an outage isn't reported as "no matches".
+//
+// setHint can be a set's name or its code ("OP09"); numberHint the printed
+// number, alone ("001") or as the full code ("OP01-001").
+async function referenceQuery(game, name, setHint, rarityHint, numberHint) {
+  const { data, error } = await supabaseClient.rpc('card_reference_search', {
+    p_game: game, p_name: name.trim(), p_number: (numberHint || '').trim(),
+    p_set: (setHint || '').trim(), p_rarity: (rarityHint || '').trim(),
+  });
+  if (error) throw new Error(`Card search failed: ${error.message}`);
+  // Cards TCGplayer has no picture of are left out, as in the other games:
+  // results are picked by picture.
+  return (data || []).filter(c => c.has_picture !== false).map(c => ({
+    url: `https://tcgplayer-cdn.tcgplayer.com/product/${c.id}_400w.jpg`,
+    // A third of the size: enough for the grid of results to pick from.
+    thumb: `https://tcgplayer-cdn.tcgplayer.com/product/${c.id}_200w.jpg`,
+    label: `${c.name} (${[c.number, c.set_name, c.rarity].filter(Boolean).join(' · ')})`,
+    price: c.price == null ? null : Number(c.price),
+    listingUrl: `https://www.tcgplayer.com/product/${c.id}`,
+    rarity: c.rarity || '', set: c.set_name || '', number: c.number || '',
+  }));
 }
 
-// numberHint maps to the printed card_code's suffix, same as One Piece
-// (e.g. "310" from "OGN-310/298") — egmanQuery already supports this
-// generically; Riftbound just never passed it through until now.
-export async function searchRiftbound(name, setHint, rarityHint, numberHint) {
-  return await proxyQuery('riftbound', name.trim(), setHint, rarityHint, numberHint);
+export function searchOnePiece(name, setHint, rarityHint, numberHint) {
+  return referenceQuery('One Piece', name, setHint, rarityHint, numberHint);
 }
 
-// numberHint maps to the printed card_code's suffix, same as One Piece/
-// Riftbound (e.g. "001" from "GD01-001") — egmanQuery already supports
-// this generically; Gundam just never passed it through until now.
-export async function searchGundam(name, setHint, rarityHint, numberHint) {
-  return await proxyQuery('gundam', name.trim(), setHint, rarityHint, numberHint);
+export function searchRiftbound(name, setHint, rarityHint, numberHint) {
+  return referenceQuery('Riftbound', name, setHint, rarityHint, numberHint);
+}
+
+export function searchGundam(name, setHint, rarityHint, numberHint) {
+  return referenceQuery('Gundam', name, setHint, rarityHint, numberHint);
 }
 
 // setHint/rarityHint are applied server-side in card-lookup-proxy as a
@@ -759,7 +764,7 @@ async function lorcastQuery(q, attempt = 0) {
     // documented gap: Lorcana had no listingUrl at all, so EditModal/
     // ScannerPanel's Pricing section could only ever show the game-agnostic
     // manual TCGPlayer search fallback for this game. Real link now, same
-    // as Magic/Pokemon/the Egman-backed games.
+    // as Magic/Pokemon/the card_reference games.
     listingUrl: c.purchase_uris && c.purchase_uris.tcgplayer,
     rarity: c.rarity || '',
     // Structured (not just baked into the label), same as every other

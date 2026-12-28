@@ -446,40 +446,34 @@ async function lorcanaPrice(item) {
   });
 }
 
-// One Piece / Riftbound / Gundam — Egman's deckbuilder, same two-endpoint
-// (full card list + full price list, joined by card_code) shape
-// card-lookup-proxy's own egmanQuery already uses. No numberHint narrowing
-// here (unlike egmanQuery's own interactive version) — catalog never
-// persists a collector number (see pokemonPrice's own comment above for
-// why), so this is name-match only, taking the first result.
-async function egmanPrice(gameSlug, item) {
-  const [cardsRes, pricesRes] = await Promise.all([
-    fetchWithRetry(`https://deckbuilder.egmanevents.com/api/cards/${gameSlug}`),
-    fetchWithRetry(`https://deckbuilder.egmanevents.com/api/prices/${gameSlug}`),
-  ]);
-  if (!cardsRes.ok) return { price: null, reason: "fetch_failed" };
-  const cards = await cardsRes.json();
-  const prices = pricesRes.ok ? await pricesRes.json() : [];
-  const priceByCode = new Map((Array.isArray(prices) ? prices : []).map((p) => [p.card_code, p]));
-
-  return withNameFallback(item, (name) => {
-    const nameNeedle = name.toLowerCase();
-    const matches = (Array.isArray(cards) ? cards : [])
-      .filter((c) => (c.name || "").toLowerCase().includes(nameNeedle));
-
-    const match = matches[0];
-    if (!match) return { price: null, reason: "no_match" };
-    const priceEntry = priceByCode.get(match.card_code);
-    const price = priceEntry ? priceEntry.market_price : null;
-    return {
-      price, reason: price == null ? "no_price" : null,
-      match: {
-        name: match.name || "", set: match.set_code || "", number: match.card_code || "",
-        image: match._defaultImagePath ? `https://deckbuilder.egmanevents.com/api/images/${gameSlug}/${match._defaultImagePath}` : "",
-        url: (priceEntry && priceEntry.tcgplayer_url) || "", basis: null,
-      },
-    };
+// One Piece / Riftbound / Gundam: our own daily copy of TCGplayer's catalog
+// (card_reference, see CLAUDE.md "Card reference: our own copy"), through
+// the same search the app uses. It reads a code, number or version note out
+// of the raw name itself ("Boa Hancock (028) (Alternate Art)"), so the name
+// isn't cleaned here, and it says how surely the print was identified: a
+// spike on a 'guess' isn't raised as an alert, same as Pokemon.
+async function referencePrice(item, admin) {
+  const { data, error } = await admin.rpc("card_reference_search", {
+    p_game: item.game, p_name: item.name || "", p_set: item.set_name || "",
+    p_rarity: item.rarity || "", p_printing: item.printing || "", p_limit: 1,
   });
+  if (error) return { price: null, reason: "fetch_failed" };
+  const card = (data || [])[0];
+  if (!card) {
+    // No cards at all for this game means our copy was never filled, not
+    // that this one card is unknown: the workflow fails the run on that.
+    const { count, error: countError } = await admin.from("card_reference_sets")
+      .select("id", { count: "exact", head: true }).eq("game", item.game);
+    return { price: null, reason: countError || !count ? "fetch_failed" : "no_match" };
+  }
+  return {
+    price: card.price == null ? null : Number(card.price), reason: card.price == null ? "no_price" : null,
+    match: {
+      name: card.name, set: card.set_name, number: card.number,
+      image: card.has_picture === false ? "" : `https://tcgplayer-cdn.tcgplayer.com/product/${card.id}_200w.jpg`,
+      url: `https://www.tcgplayer.com/product/${card.id}`, basis: card.basis,
+    },
+  };
 }
 
 async function swuPrice(item) {
@@ -506,9 +500,9 @@ const PRICE_LOOKUPS = {
   Pokemon: pokemonPrice,
   Yugioh: yugiohPrice,
   Lorcana: lorcanaPrice,
-  "One Piece": (item) => egmanPrice("optcg", item),
-  Riftbound: (item) => egmanPrice("riftbound", item),
-  Gundam: (item) => egmanPrice("gundam", item),
+  "One Piece": referencePrice,
+  Riftbound: referencePrice,
+  Gundam: referencePrice,
   SWU: swuPrice,
 };
 
@@ -549,11 +543,11 @@ function isSkippedJapaneseItem(item) {
   return item.game === "Pokemon" && JAPANESE_ITEM_RE.test(item.name || "");
 }
 
-async function lookupPrice(item) {
+async function lookupPrice(item, admin) {
   const fn = PRICE_LOOKUPS[item.game];
   if (!fn) return { price: null, reason: "no_lookup" };
   try {
-    return await fn(item);
+    return await fn(item, admin);
   } catch {
     return { price: null, reason: "exception" };
   }
@@ -679,7 +673,7 @@ Deno.serve(async (req) => {
   // this app) without needing its own special case.
   const { data: items, error } = await admin
     .from("catalog")
-    .select("sku, name, set_name, game, price, condition")
+    .select("sku, name, set_name, game, price, condition, rarity, printing")
     .neq("item_type", "bulk")
     // Only cards we still have: a sold-out card's price doesn't matter.
     .eq("sold", false)
@@ -707,6 +701,7 @@ Deno.serve(async (req) => {
   // reported here instead.
   let alertInsertErrors = 0;
   let firstAlertInsertError = null;
+  const checkedByGame = {};
   const failedByGame = {};
   const failedByReason = {};
   // Finer-grained than either tally alone — this round's diagnosis needed to
@@ -738,7 +733,7 @@ Deno.serve(async (req) => {
       skippedJapanese++;
       return;
     }
-    const { price, reason, match } = await lookupPrice(item);
+    const { price, reason, match } = await lookupPrice(item, admin);
     if (price == null) {
       failed++;
       failedByGame[item.game] = (failedByGame[item.game] || 0) + 1;
@@ -756,6 +751,7 @@ Deno.serve(async (req) => {
       return;
     }
     checked++;
+    checkedByGame[item.game] = (checkedByGame[item.game] || 0) + 1;
 
     await admin.from("price_history").insert({
       sku: item.sku, name: item.name, game: item.game, price,
@@ -831,7 +827,7 @@ Deno.serve(async (req) => {
     offset, limit, attempted,
     total: (items || []).length, checked, spikes, failed, skippedJapanese,
     truncated: skippedForTime > 0, skippedForTime,
-    failedByGame, failedByReason, failedDetail, sampleFailures,
+    checkedByGame, failedByGame, failedByReason, failedDetail, sampleFailures,
     guessedSpikes, sampleGuessedSpikes,
     alertInsertErrors, firstAlertInsertError,
   }, 200);

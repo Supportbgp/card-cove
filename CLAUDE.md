@@ -7073,6 +7073,82 @@ The fix:
 **Requires running `phase25_sorting_sent_guard.sql`** (production; no
 staging available). No Edge Function deploy.
 
+## Card reference: our own copy (replaces Egman, 2026-12-28)
+
+Egman's deckbuilder, the card/price source for One Piece, Riftbound and
+Gundam, started answering `403 Forbidden` to every data request on
+2026-12-24 (from any network, not only ours). Search came back empty for
+those games, the price check failed on every one of their cards while the
+run still "succeeded", and Gundam tournament counts stopped. He has no
+public API and answers late, so the user decided to replace him rather than
+work around the block. **Every Egman mention in earlier sections is
+history.**
+
+- **Source: TCGCSV** (already used for market climbs; "permission is
+  implicit"), kept as **our own daily copy** in Supabase, so an outage there
+  means slightly old prices, not broken search.
+- **`phase27_card_reference.sql`**: `card_reference` (11,424 single cards,
+  1.3 MB with its index) and `card_reference_sets` (133 sets). Made small on
+  purpose: the picture and listing URLs are built from the TCGplayer product
+  id, set names are stored once, no index besides the primary key. Staff
+  read only; two write functions are `service_role` only.
+- **Daily refresh inside `scripts/market-movers/run.js`** (pure parts in
+  `reference.js`), which already downloads TCGplayer's full price archive,
+  so prices cost no extra download. A set's products are read again only
+  when TCGplayer's `modifiedOn` moved or it has more priced products. Prices
+  go up in one call per game (~170 KB in all) and the database writes only
+  the ones that changed (about a third a day), so a run reads ~10 KB from
+  Supabase. The market step can fail without losing this one, and the other
+  way round; either fails the run visibly.
+- **`card_reference_search(game, name, number, set, rarity, printing,
+  limit)`** is the one matcher for both the app and `price-check` (no
+  duplicated logic). It ignores punctuation ("Monkey D. Luffy" =
+  "Monkey.D.Luffy"), reads a code/number/version note typed into the name
+  ("Boa Hancock (028) (Alternate Art)"), and hints only narrow or order.
+  At most 20 slim rows come back. 30-170 ms on the full table.
+  Its `basis` for the first row (`number`/`set`/`only_print`/`guess`) means
+  a price spike on a guessed print is no longer raised as an alert for
+  these games either (same rule as Pokemon). On the 35 real names the
+  Dec 27 run failed on, 26 resolved to one exact print. A number at the
+  end of a name is read as the collector number unless a card is really
+  called that ("Mr. 1", "Baby 5"); a given number that no card with that
+  name has always makes the match a `guess`.
+- **`price_movers`** (phase21's view) is redefined in phase27 to skip these
+  games' prices from before 2026-12-24: Egman's were often another print's,
+  which would have shown as price climbs.
+- **Cards without a picture** (395, mostly event promos): `has_picture` is
+  false, the app's search leaves them out (results are picked by picture),
+  and `price-check` still prices them.
+- **Rarities** are stored in the app's names (`appRarity`). TCGplayer keeps
+  the base rarity on "(SP)"/"(Manga)" prints, so those come from the name;
+  Gundam's "LR+"/"LR++" are Legend Rare (the alternate art is in the name).
+- **App**: `searchOnePiece`/`searchRiftbound`/`searchGundam` call the
+  function directly (no Edge Function), and **throw** on failure so an
+  outage isn't shown as "no matches". Picking a result now also fills Set
+  and Number for these games. Result grids load a small `thumb`; the saved
+  picture is the 400px one. No saved card used Egman's pictures (checked).
+- **`price-check.yml` now fails** when a game had 3+ failed requests and not
+  one price, naming the game: Egman's outage went unnoticed because it
+  didn't. An empty `card_reference` counts as failed requests too. `price-check` returns `checkedByGame` for this.
+- **Gundam tournaments** come from Limitless now: far fewer lists (9 events
+  in 30 days vs ~1,460 decklists), so fewer Sought after notices.
+- Tests: `reference.test.js`, `cardSearch.test.js`,
+  `e2e/card-reference.spec.js`. The SQL was checked on a throwaway local
+  Postgres with the real data (run twice; access rules; matching; speed).
+
+**Requires, in order**: running `phase27_card_reference.sql`; merging; one
+manual run of "Daily market price climbs" to fill the table; then deploying
+`price-check`, `meta-check` and `card-lookup-proxy`.
+
+## `inventory_losses` missing on production (phase26)
+
+Staff's "Report lost / stolen" failed with "Could not find the table
+'public.inventory_losses'" (2026-12-28): production had `sync_queue.kind`
+from phase17 but not the table or `sales.refunded_at`, despite this file
+saying it had been run. Why is unknown. `phase26_repair_inventory_losses.sql`
+(run the same day) adds both, staff-only. Every other migration's tables and
+columns were then checked against production and exist.
+
 ## Dev skills and review rules
 
 Tools added for design and security work (2026-11-03), checked against

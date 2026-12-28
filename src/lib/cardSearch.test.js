@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const invokeMock = vi.fn();
+const rpcMock = vi.fn();
 vi.mock('./supabase.js', () => ({
-  supabaseClient: { functions: { invoke: (...args) => invokeMock(...args) } },
+  supabaseClient: { functions: { invoke: (...args) => invokeMock(...args) }, rpc: (...args) => rpcMock(...args) },
 }));
 
 const {
@@ -19,6 +20,7 @@ function jsonResponse(body, ok = true) {
 beforeEach(() => {
   global.fetch = vi.fn();
   invokeMock.mockReset();
+  rpcMock.mockReset();
   // Pokemon queries are cached across calls (see cardSearch.js) so a real
   // session doesn't refetch an identical query twice — reset it here so
   // tests stay isolated from each other regardless of whether two of them
@@ -666,52 +668,57 @@ describe('searchLorcana', () => {
   });
 });
 
-describe('proxy-backed searches (One Piece / Riftbound / Gundam / SWU)', () => {
-  it('calls card-lookup-proxy with the right provider name and forwards the query/setHint', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [{ url: 'https://x/op.jpg', label: 'Luffy' }] }, error: null });
-    const results = await searchOnePiece('Luffy', 'OP01');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'onepiece', query: 'Luffy', setHint: 'OP01', rarityHint: '', numberHint: '' } });
-    expect(results).toEqual([{ url: 'https://x/op.jpg', label: 'Luffy' }]);
-  });
-
-  it('forwards a numberHint for One Piece', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchOnePiece('Luffy', 'OP01', '', '001');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'onepiece', query: 'Luffy', setHint: 'OP01', rarityHint: '', numberHint: '001' } });
-  });
+describe('card_reference searches (One Piece / Riftbound / Gundam)', () => {
+  const row = {
+    id: 724327, name: 'GQuuuuuuX (Omega Psycommu)', number: 'GD06-006', set_name: 'Stardust Trails',
+    rarity: 'Rare', price: '1.25', basis: 'number',
+  };
 
   it.each([
-    ['riftbound', searchRiftbound],
-    ['gundam', searchGundam],
-    ['swu', searchSwu],
-  ])('%s dispatches with the matching provider name', async (provider, fn) => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await fn('Some Card');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider, query: 'Some Card', setHint: '', rarityHint: '', numberHint: '' } });
+    ['One Piece', searchOnePiece],
+    ['Riftbound', searchRiftbound],
+    ['Gundam', searchGundam],
+  ])('%s asks our own copy, passing every hint', async (game, fn) => {
+    rpcMock.mockResolvedValueOnce({ data: [], error: null });
+    await fn(' Some Card ', 'GD06', 'Rare', '006');
+    expect(rpcMock).toHaveBeenCalledWith('card_reference_search', {
+      p_game: game, p_name: 'Some Card', p_number: '006', p_set: 'GD06', p_rarity: 'Rare',
+    });
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('forwards setHint/rarityHint for SWU (applied server-side as a soft narrowing filter, not a query operator)', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchSwu('Vader', 'Spark of Rebellion', 'Legendary');
+  it('builds the picture, thumbnail and listing link from the product id', async () => {
+    rpcMock.mockResolvedValueOnce({ data: [row, { ...row, id: 5, price: null }], error: null });
+    const results = await searchGundam('GQuuuuuuX');
+    expect(results[0]).toEqual({
+      url: 'https://tcgplayer-cdn.tcgplayer.com/product/724327_400w.jpg',
+      thumb: 'https://tcgplayer-cdn.tcgplayer.com/product/724327_200w.jpg',
+      label: 'GQuuuuuuX (Omega Psycommu) (GD06-006 · Stardust Trails · Rare)',
+      price: 1.25, listingUrl: 'https://www.tcgplayer.com/product/724327',
+      rarity: 'Rare', set: 'Stardust Trails', number: 'GD06-006',
+    });
+    expect(results[1].price).toBeNull();
+  });
+
+  it('leaves out cards TCGplayer has no picture of', async () => {
+    rpcMock.mockResolvedValueOnce({ data: [{ ...row, id: 5, has_picture: false }, { ...row, has_picture: true }], error: null });
+    const results = await searchGundam('GQuuuuuuX');
+    expect(results.map(r => r.listingUrl)).toEqual(['https://www.tcgplayer.com/product/724327']);
+  });
+
+  it('throws when the search fails, so an outage is not reported as "no matches"', async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { message: 'network' } });
+    await expect(searchOnePiece('Luffy')).rejects.toThrow('network');
+  });
+});
+
+describe('proxy-backed search (SWU)', () => {
+  it('forwards setHint/rarityHint (applied server-side as a soft narrowing filter, not a query operator)', async () => {
+    invokeMock.mockResolvedValueOnce({ data: { results: [{ url: 'https://x/v.jpg', label: 'Vader' }] }, error: null });
+    const results = await searchSwu('Vader', 'Spark of Rebellion', 'Legendary');
     expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'swu', query: 'Vader', setHint: 'Spark of Rebellion', rarityHint: 'Legendary', numberHint: '' } });
-  });
-
-  it('forwards a numberHint for Riftbound, same as One Piece', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchRiftbound('Sett', 'OGN', '', '310');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'riftbound', query: 'Sett', setHint: 'OGN', rarityHint: '', numberHint: '310' } });
-  });
-
-  it('forwards a numberHint for Gundam, same as One Piece/Riftbound', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchGundam('Wing Gundam', 'GD01', '', '001');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'gundam', query: 'Wing Gundam', setHint: 'GD01', rarityHint: '', numberHint: '001' } });
-  });
-
-  it('returns an empty array (not an error) when the proxy call fails', async () => {
-    invokeMock.mockResolvedValueOnce({ data: null, error: { message: 'network' } });
-    const results = await searchOnePiece('Luffy');
-    expect(results).toEqual([]);
+    expect(results).toEqual([{ url: 'https://x/v.jpg', label: 'Vader' }]);
   });
 });
 
@@ -747,27 +754,11 @@ describe('searchCardImage dispatcher', () => {
     expect(decodeURIComponent(global.fetch.mock.calls[0][0])).toContain('Lilo s:6 cn:154');
   });
 
-  it('dispatches Riftbound to the proxy, forwarding a numberHint', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchCardImage('Riftbound', 'Sett', 'OGN', '', '310');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'riftbound', query: 'Sett', setHint: 'OGN', rarityHint: '', numberHint: '310' } });
-  });
-
-  it('dispatches Gundam to the proxy, forwarding a numberHint', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchCardImage('Gundam', 'Wing Gundam', 'GD01', '', '001');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'gundam', query: 'Wing Gundam', setHint: 'GD01', rarityHint: '', numberHint: '001' } });
-  });
-
-  it('dispatches One Piece to the proxy with the "onepiece" provider', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchCardImage('One Piece', 'Luffy', 'OP01');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'onepiece', query: 'Luffy', setHint: 'OP01', rarityHint: '', numberHint: '' } });
-  });
-
-  it('forwards a numberHint through to the proxy for One Piece, same as Magic/Pokemon', async () => {
-    invokeMock.mockResolvedValueOnce({ data: { results: [] }, error: null });
-    await searchCardImage('One Piece', 'Luffy', 'OP01', '', '001');
-    expect(invokeMock).toHaveBeenCalledWith('card-lookup-proxy', { body: { provider: 'onepiece', query: 'Luffy', setHint: 'OP01', rarityHint: '', numberHint: '001' } });
+  it.each(['One Piece', 'Riftbound', 'Gundam'])('dispatches %s to our own copy, forwarding a numberHint', async (game) => {
+    rpcMock.mockResolvedValueOnce({ data: [], error: null });
+    await searchCardImage(game, 'Some Card', 'OP01', '', '001');
+    expect(rpcMock).toHaveBeenCalledWith('card_reference_search', {
+      p_game: game, p_name: 'Some Card', p_number: '001', p_set: 'OP01', p_rarity: '',
+    });
   });
 });

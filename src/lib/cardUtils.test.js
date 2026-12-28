@@ -463,6 +463,13 @@ describe('scanDuplicateKey', () => {
     expect(a).not.toBeNull();
   });
 
+  it('sees the full printed code and the bare number as the same card', () => {
+    const k = (game, number) => scanDuplicateKey({ game, name: 'X', number });
+    expect(k('One Piece', 'OP01-001')).toBe(k('One Piece', '001'));
+    expect(k('Riftbound', 'OGN-310/298')).toBe(k('Riftbound', '310'));
+    expect(k('Pokemon', 'SWSH-050')).not.toBe(k('Pokemon', '050'));
+  });
+
   it('returns null (never merge) without both a name and a number', () => {
     expect(scanDuplicateKey({ game: 'Pokemon', name: 'Charizard', number: '' })).toBeNull();
     expect(scanDuplicateKey({ game: 'Pokemon', name: '', number: '4' })).toBeNull();

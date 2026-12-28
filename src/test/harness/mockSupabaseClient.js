@@ -269,6 +269,9 @@ export const supabaseClient = {
     },
   },
   from(table) { return makeBuilder(table); },
+  // Database functions: a test sets what each one returns in
+  // window.__HARNESS_RPC__ ({ name: rows }); anything else returns no rows.
+  async rpc(name) { return { data: (window.__HARNESS_RPC__ || {})[name] || [], error: null }; },
   channel() { return makeChannel(); },
   removeChannel() {},
   functions: {

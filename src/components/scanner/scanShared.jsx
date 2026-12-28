@@ -327,7 +327,7 @@ export function ScanRow({ row, entranceDelay = 0, multipliers, onChange, onRemov
           <div className="img-candidates">
             {row.imageCandidates.map((c, i) => (
               <img
-                key={i} src={c.url} title={c.label}
+                key={i} src={c.thumb || c.url} title={c.label}
                 onClick={() => onChange({
                   imageUrl: c.url, imageStatus: 'found', showCandidates: false,
                   pendingPrice: c.price ?? null, pendingListingUrl: c.listingUrl || '',

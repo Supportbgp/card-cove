@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   limitlessDeckCards, topdeckDeckCards, newTally, addDeck, tallyRows, isBasicCard,
-  egmanDeckCards, ygometaDeckCards, isYgoAdvancedDeck, mtgoDeckCards, mtgoPathsFor, swuUsageRows,
+  ygometaDeckCards, isYgoAdvancedDeck, mtgoDeckCards, mtgoPathsFor, swuUsageRows,
 } from './decks.ts';
 
 // Shapes copied from real responses (Limitless standings, TopDeck.gg
@@ -85,30 +85,8 @@ describe('tally', () => {
   });
 });
 
-// Shapes copied from real responses (2026-11-25): Egman's deckbuilder,
-// Yu-Gi-Oh! Meta /top-decks, MTGODecklistCache, SWU Meta Stats /cards.
-describe('egmanDeckCards', () => {
-  it('reads CODE:COUNT pairs from the deck link and names them by code', () => {
-    const names = new Map([['GD05-69', 'Strike Freedom'], ['ST12-13', 'Zaku']]);
-    const url = 'https://deckbuilder.egmanevents.com/?deck=GD05-069:4,ST12-013:1,bad,GD09-001:2&type=gundam';
-    expect(egmanDeckCards(url, names)).toEqual([
-      { name: 'Strike Freedom', count: 4, code: 'GD05-69' },
-      { name: 'Zaku', count: 1, code: 'ST12-13' },
-      { name: 'GD09-001', count: 2, code: 'GD09-1' },
-    ]);
-  });
-
-  it('also reads pairs separated by "|" (a few real links)', () => {
-    const url = 'https://deckbuilder.egmanevents.com/?deck=GD05-068:1|GD04-038:4,ST01-015:2&type=gundam';
-    expect(egmanDeckCards(url, new Map()).map(c => [c.code, c.count])).toEqual([['GD05-68', 1], ['GD04-38', 4], ['ST01-15', 2]]);
-  });
-
-  it('returns nothing for a missing or broken link', () => {
-    expect(egmanDeckCards(undefined, new Map())).toEqual([]);
-    expect(egmanDeckCards('not a url', new Map())).toEqual([]);
-  });
-});
-
+// Shapes copied from real responses (2026-11-25): Yu-Gi-Oh! Meta
+// /top-decks, MTGODecklistCache, SWU Meta Stats /cards.
 describe('Yu-Gi-Oh! Meta decks', () => {
   const deck = {
     main: [{ card: { name: 'Ash Blossom & Joyous Spring', usdPrice: 5 }, amount: 3 }],

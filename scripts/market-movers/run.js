@@ -7,6 +7,10 @@
 //      with a pause, as TCGCSV asks);
 //   4. replace that game's rows in market_movers (service role, PostgREST).
 //
+// Before that it refreshes card_reference, our own copy of the One Piece,
+// Riftbound and Gundam cards (CLAUDE.md "Card reference: our own copy"),
+// from the same price archive, so it costs no extra price download.
+//
 //   node scripts/market-movers/run.js            (needs SUPABASE_URL and
 //                                                 SUPABASE_SERVICE_ROLE_KEY)
 //   DRY_RUN=1 node scripts/market-movers/run.js  (prints, writes nothing)
@@ -20,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 import {
   GAME_BY_CATEGORY, WINDOW_DAYS, MAX_PER_GAME, parsePrices, findClimbers, moverRow, dayBefore,
 } from './lib.js';
+import { REFERENCE_GAMES, referencePrices, referenceRows, setsToRead } from './reference.js';
 
 const TCGCSV = 'https://tcgcsv.com';
 const UA = 'card-cove-market-check';
@@ -39,6 +44,18 @@ async function get(url, as = 'json') {
     await sleep(2000 * (attempt + 1));
   }
   throw new Error(`Gave up on ${url}`);
+}
+
+// TCGCSV's set and product lists, read at most once per run and with the
+// pause it asks for between requests.
+const listCache = new Map();
+async function getList(path) {
+  if (!listCache.has(path)) {
+    await sleep(PAUSE_MS);
+    const json = await get(`${TCGCSV}/tcgplayer/${path}`);
+    listCache.set(path, Array.isArray(json?.results) ? json.results : []);
+  }
+  return listCache.get(path);
 }
 
 // Downloads and unpacks one day's archive; returns its folder, or null if
@@ -81,11 +98,51 @@ async function restCall(method, path, body) {
       apikey: SERVICE_KEY,
       Authorization: `Bearer ${SERVICE_KEY}`,
       'Content-Type': 'application/json',
-      Prefer: method === 'POST' ? 'resolution=merge-duplicates,return=minimal' : 'return=minimal',
+      ...(method === 'GET' || path.startsWith('rpc/') ? {}
+        : { Prefer: method === 'POST' ? 'resolution=merge-duplicates,return=minimal' : 'return=minimal' }),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`${method} ${path.split('?')[0]}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  return method === 'GET' || path.startsWith('rpc/') ? res.json() : null;
+}
+
+// One game's card_reference: reads only the sets that changed, then sends
+// the day's prices for the rest (the database writes only the ones that
+// differ, so nothing is downloaded from Supabase to compare).
+async function syncReference(categoryId, game, dayFolder) {
+  const pricesOf = (groupId) => {
+    const file = join(dayFolder, String(categoryId), String(groupId), 'prices');
+    return existsSync(file) ? referencePrices(JSON.parse(readFileSync(file, 'utf8'))) : new Map();
+  };
+  const groups = await getList(`${categoryId}/groups`);
+  if (!groups.length) throw new Error('No sets listed');
+  const prices = new Map(groups.map(g => [g.groupId, pricesOf(g.groupId)]));
+  const stored = DRY_RUN ? []
+    : await restCall('GET', `card_reference_sets?select=id,modified_on,priced_products&game=eq.${encodeURIComponent(game)}`);
+  const read = setsToRead(groups, stored, id => prices.get(id).size);
+  let cards = 0;
+  let changed = 0;
+  for (const g of read) {
+    const products = await getList(`${categoryId}/${g.groupId}/products`);
+    const rows = referenceRows(products, game, prices.get(g.groupId));
+    cards += rows.length;
+    // A set that had cards and suddenly lists none is a bad response, not
+    // an empty set: leave what we have.
+    if (DRY_RUN || (!products.length && stored.some(s => s.id === g.groupId))) continue;
+    changed += await restCall('POST', 'rpc/card_reference_save_set', {
+      p_set: {
+        id: g.groupId, game, name: g.name, code: g.abbreviation || '',
+        modified_on: String(g.modifiedOn ?? ''), priced_products: prices.get(g.groupId).size,
+      },
+      p_cards: rows,
+    });
+  }
+  const done = new Set(read.map(g => g.groupId));
+  const rest = [...prices].filter(([id]) => !done.has(id)).flatMap(([, m]) => [...m]).filter(([, p]) => p != null);
+  const repriced = rest.length && !DRY_RUN
+    ? await restCall('POST', 'rpc/card_reference_set_prices', { p_prices: rest }) : 0;
+  return { sets: groups.length, setsRead: read.length, cardsRead: cards, cardsChanged: changed, pricesChanged: repriced };
 }
 
 async function saveGame(game, rows, runAt) {
@@ -107,14 +164,28 @@ async function main() {
       newDay = dayBefore(newDay, 1);
       newFolder = await unpackDay(newDay, dir);
     }
+    if (!newFolder) throw new Error(`No archive for ${newDay}`);
+    let failed = 0;
+    const reference = {};
+    for (const [categoryId, game] of Object.entries(REFERENCE_GAMES)) {
+      try {
+        reference[game] = await syncReference(categoryId, game, newFolder);
+      } catch (e) {
+        failed++;
+        reference[game] = { error: String(e.message || e) };
+      }
+    }
+    console.log(JSON.stringify({ day: newDay, cardReference: reference }, null, 2));
+    // Set now, so a failure here still shows if the climbs below stop early.
+    if (failed) process.exitCode = 1;
+
     const oldDay = dayBefore(newDay, WINDOW_DAYS);
     const oldFolder = await unpackDay(oldDay, dir);
-    if (!newFolder || !oldFolder) throw new Error(`No archive for ${newDay} or ${oldDay}`);
+    if (!oldFolder) throw new Error(`No archive for ${oldDay}`);
     console.log(`Comparing ${oldDay} -> ${newDay}`);
 
     const runAt = new Date().toISOString();
     const summary = {};
-    let failed = 0;
     for (const [categoryId, game] of Object.entries(GAME_BY_CATEGORY)) {
       try {
         const before = readCategory(oldFolder, categoryId);
@@ -128,14 +199,13 @@ async function main() {
           if (!byGroup.has(g)) byGroup.set(g, []);
           byGroup.get(g).push(c);
         }
-        const groups = await get(`${TCGCSV}/tcgplayer/${categoryId}/groups`);
-        const groupName = new Map((groups?.results || []).map(g => [g.groupId, g.name]));
+        const groups = await getList(`${categoryId}/groups`);
+        const groupName = new Map(groups.map(g => [g.groupId, g.name]));
         const rows = [];
         for (const [groupId, list] of byGroup) {
           if (rows.length >= MAX_PER_GAME) break;
-          await sleep(PAUSE_MS);
-          const products = await get(`${TCGCSV}/tcgplayer/${categoryId}/${groupId}/products`);
-          const byId = new Map((products?.results || []).map(p => [p.productId, p]));
+          const products = await getList(`${categoryId}/${groupId}/products`);
+          const byId = new Map(products.map(p => [p.productId, p]));
           for (const c of list) {
             const row = moverRow(c, byId.get(c.productId), groupName.get(groupId), game, runAt);
             if (row) rows.push(row);
