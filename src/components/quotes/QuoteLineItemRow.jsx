@@ -472,7 +472,7 @@ export default function QuoteLineItemRow({ item, onChange, onRemove, catalog, mu
         {candidates.length > 0 && (
           <div className="img-candidates">
             {candidates.map((c, i) => (
-              <img key={i} src={c.url} title={c.label} onClick={() => selectCandidate(c)} />
+              <img key={i} src={c.thumb || c.url} title={c.label} onClick={() => selectCandidate(c)} />
             ))}
           </div>
         )}

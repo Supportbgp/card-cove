@@ -264,7 +264,7 @@ export default function EditModal({ card, template, catalog, locations, multipli
     set('activeImage', 'stock');
     // Capture the exact print's NM price as the Market Value baseline —
     // only when the search result actually carried one, since not every
-    // provider has price data yet (Egman-backed games, for one).
+    // provider has price data for every print.
     if (price != null) set('basePrice', price);
     // A direct link to the real listing, auto-filled only if staff haven't
     // already put something in Source URL themselves — never overwrite a
@@ -444,7 +444,7 @@ export default function EditModal({ card, template, catalog, locations, multipli
           {candidateMode === 'image' && candidates.length > 0 && (
             <div className="img-candidates">
               {candidates.map((r, i) => (
-                <img key={i} src={r.url} title={r.label} onClick={() => selectCandidate(r)} />
+                <img key={i} src={r.thumb || r.url} title={r.label} onClick={() => selectCandidate(r)} />
               ))}
             </div>
           )}
@@ -697,7 +697,7 @@ export default function EditModal({ card, template, catalog, locations, multipli
             {candidateMode === 'price' && candidates.length > 0 && (
               <div className="img-candidates">
                 {candidates.map((r, i) => (
-                  <img key={i} src={r.url} title={r.label} onClick={() => selectCandidate(r)} />
+                  <img key={i} src={r.thumb || r.url} title={r.label} onClick={() => selectCandidate(r)} />
                 ))}
               </div>
             )}

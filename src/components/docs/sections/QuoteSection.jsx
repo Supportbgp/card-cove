@@ -213,9 +213,9 @@ export default function QuoteSection() {
           <strong>Tournament play</strong>: the card is in at least 10% of
           the last 30 days of tournament decklists, updated daily (Magic
           Commander: the last 7 days). Sources: Limitless (Pokemon, One
-          Piece), TopDeck.gg (Magic Commander and Legacy, Riftbound), the
+          Piece, Gundam), TopDeck.gg (Magic Commander and Legacy, Riftbound), the
           MTGO results cache (Magic Modern, Standard, Pioneer; it updates
-          weekly), Egman Events (Gundam), Yu-Gi-Oh! Meta (Yu-Gi-Oh) and SWU
+          weekly), Yu-Gi-Oh! Meta (Yu-Gi-Oh) and SWU
           Meta Stats (Star Wars: Unlimited). Lorcana has no source yet. A
           card under $2 (going by the row's price) doesn't get this reason:
           a cheap staple in every deck doesn't change what we'd pay. For{' '}

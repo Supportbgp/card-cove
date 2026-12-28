@@ -7,7 +7,7 @@
 // Sources, each checked against real responses before it was added
 // (CLAUDE.md "Hot cards" and "Hot cards: more tournament sources"):
 //   * Limitless (play.limitlesstcg.com/api): no key needed, 50 requests per
-//     5 minutes. Pokemon and One Piece. Decklists are structured:
+//     5 minutes. Pokemon, One Piece and Gundam. Decklists are structured:
 //     { section: [{ count, name, set, number }] }.
 //   * TopDeck.gg (topdeck.gg/api/v2): needs the TOPDECK_API_KEY secret
 //     (`supabase secrets set TOPDECK_API_KEY=...`; their terms say the key
@@ -15,8 +15,6 @@
 //     Legacy, Riftbound. Their terms also require a visible "Data provided
 //     by TopDeck.gg" credit wherever the data is shown (HotNotice/
 //     HotCardsModal do this).
-//   * Egman's deckbuilder (deckbuilder.egmanevents.com): Gundam. Top-cut
-//     lists from events plus store/ranking lists, as card codes.
 //   * Yu-Gi-Oh! Meta (yugiohmeta.com/api/v1): Yu-Gi-Oh Advanced (TCG).
 //   * SWU Meta Stats (swumetastats.com/api, a documented public API):
 //     Star Wars: Unlimited Premier, already counted per card.
@@ -24,7 +22,7 @@
 //     Standard and Pioneer results from MTGO, updated weekly. The workflow
 //     lists the files (GitHub's API, with its own token) and sends only the
 //     paths; this function checks each path's shape before fetching it.
-// Egman, Yu-Gi-Oh! Meta and the MTGO cache are used with their owners' OK.
+// Yu-Gi-Oh! Meta and the MTGO cache are used with their owners' OK.
 // Only card counts are stored, never player names or anything personal.
 //
 // One job = one source + game + format, so each call stays well inside the
@@ -36,14 +34,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isServiceRoleRequest } from "./auth.ts";
 import {
-  limitlessDeckCards, topdeckDeckCards, egmanDeckCards, ygometaDeckCards, isYgoAdvancedDeck, mtgoDeckCards,
-  mtgoPathsFor, swuUsageRows, cardCode, newTally, addDeck, tallyRows,
+  limitlessDeckCards, topdeckDeckCards, ygometaDeckCards, isYgoAdvancedDeck, mtgoDeckCards,
+  mtgoPathsFor, swuUsageRows, newTally, addDeck, tallyRows,
 } from "./decks.ts";
 
 const WINDOW_DAYS = 30;
 const LIMITLESS = "https://play.limitlesstcg.com/api";
 const TOPDECK = "https://topdeck.gg/api/v2/tournaments";
-const EGMAN = "https://deckbuilder.egmanevents.com/api";
 const YGOMETA = "https://www.yugiohmeta.com/api/v1";
 const SWUMETA = "https://swumetastats.com/api";
 const MTGO_RAW = "https://raw.githubusercontent.com/Jiliac/MTGODecklistCache/master/Tournaments/mtgo.com_limited_data/";
@@ -62,14 +59,13 @@ const TIME_BUDGET_MS = 110_000;
 type Job =
   | { source: "limitless"; id: string; game: string; format: string; windowDays?: number }
   | { source: "topdeck"; tdGame: string; game: string; format: string; windowDays?: number }
-  | { source: "egman"; egGame: string; game: string; format: string; windowDays?: number }
   | { source: "ygometa"; game: string; format: string; windowDays?: number }
   | { source: "swumeta"; game: string; format: string; windowDays?: number }
   | { source: "mtgo"; prefix: string; game: string; format: string; windowDays?: number };
 
 // Interleaved so consecutive jobs hit different sites (Limitless and
 // TopDeck.gg have rate limits). Dropped after the first weeks of real runs
-// because they returned nothing: Limitless SWU/Gundam/Lorcana/Riftbound and
+// because they returned nothing: Limitless SWU/Lorcana/Riftbound and
 // TopDeck.gg Modern/Standard/Pioneer/Yu-Gi-Oh/Lorcana (covered by the
 // sources above now, except Lorcana, which has no usable source yet).
 export const JOBS: Job[] = [
@@ -82,7 +78,9 @@ export const JOBS: Job[] = [
   { source: "swumeta", game: "SWU", format: "Premier" },
   { source: "topdeck", tdGame: "Magic: The Gathering", game: "Magic", format: "Legacy" },
   { source: "mtgo", prefix: "modern", game: "Magic", format: "Modern" },
-  { source: "egman", egGame: "gundam", game: "Gundam", format: "" },
+  // Small: a few online events a month. Egman had far more until it blocked
+  // us (2026-12-24).
+  { source: "limitless", id: "GUNDAM", game: "Gundam", format: "" },
   { source: "topdeck", tdGame: "Riftbound", game: "Riftbound", format: "Constructed" },
   { source: "mtgo", prefix: "standard", game: "Magic", format: "Standard" },
   { source: "ygometa", game: "Yugioh", format: "Advanced" },
@@ -171,37 +169,6 @@ async function getJson(url: string, label: string) {
 
 function isoDay(ms: number) {
   return new Date(ms).toISOString().slice(0, 10);
-}
-
-async function runEgman(job: Extract<Job, { source: "egman" }>) {
-  const cutoff = isoDay(Date.now() - (job.windowDays ?? WINDOW_DAYS) * 86400000);
-  const [cards, tournaments, standalone] = await Promise.all([
-    getJson(`${EGMAN}/cards/${job.egGame}`, "Egman cards"),
-    getJson(`${EGMAN}/tournaments/${job.egGame}`, "Egman tournaments"),
-    getJson(`${EGMAN}/standalone/${job.egGame}`, "Egman decklists"),
-  ]);
-  const nameByCode = new Map<string, string>();
-  for (const c of Array.isArray(cards) ? cards : []) {
-    const code = cardCode("", c?.card_code);
-    if (code && c?.name && !nameByCode.has(code)) nameByCode.set(code, String(c.name));
-  }
-  const tally = newTally();
-  const events = new Set<string>();
-  for (const t of Array.isArray(tournaments) ? tournaments : []) {
-    if (!t?.start_date || t.start_date < cutoff) continue;
-    events.add(`t:${t.id}`);
-    for (const r of t.tournament_results || []) {
-      const url = Array.isArray(r?.deck_list_url) ? r.deck_list_url[0] : r?.deck_list_url;
-      addDeck(tally, job.game, egmanDeckCards(url, nameByCode));
-    }
-  }
-  for (const d of Array.isArray(standalone) ? standalone : []) {
-    if (!d?.date || d.date < cutoff) continue;
-    events.add(`s:${d.source}|${d.date}`);
-    const url = Array.isArray(d.deck_list_url) ? d.deck_list_url[0] : d.deck_list_url;
-    addDeck(tally, job.game, egmanDeckCards(url, nameByCode));
-  }
-  return { tally, events: events.size };
 }
 
 async function runYgometa(job: Extract<Job, { source: "ygometa" }>) {
@@ -295,7 +262,6 @@ Deno.serve(async (req) => {
     } else {
       const r = job.source === "limitless" ? await runLimitless(job, started)
         : job.source === "topdeck" ? await runTopdeck(job)
-        : job.source === "egman" ? await runEgman(job)
         : job.source === "ygometa" ? await runYgometa(job)
         : await runMtgo(job, body.mtgoFiles, started);
       tallied = tallyRows(r.tally); totalDecks = r.tally.totalDecks; events = r.events;

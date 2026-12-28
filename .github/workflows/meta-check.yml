@@ -3,7 +3,7 @@ name: Daily tournament meta check
 # Hot cards (CLAUDE.md "Hot cards"): calls the meta-check Edge Function once
 # per job (one source + game + format), which counts how often each card
 # shows up in the last 30 days of tournament decklists (Limitless,
-# TopDeck.gg, Egman, Yu-Gi-Oh! Meta, SWU Meta Stats and the MTGO decklist
+# TopDeck.gg, Yu-Gi-Oh! Meta, SWU Meta Stats and the MTGO decklist
 # cache) and saves the counts to meta_cards. Uses the same
 # SUPABASE_SERVICE_ROLE_KEY repository secret as the price check (never
 # log or echo it). The TopDeck.gg key is an Edge Function secret

@@ -1,10 +1,9 @@
-// Server-side proxy for card image/price lookups that block direct browser
-// calls with no CORS headers (confirmed for One Piece and SWU by
-// live-testing fetch() from the deployed app before building this), or that
-// aren't a documented public API at all (Egman's deckbuilder — used with his
-// explicit go-ahead, see CLAUDE.md). The fetch happens here, in Deno, where
-// CORS doesn't apply at all (it's a browser-only restriction) — the browser
-// only ever talks to this function, never to the upstream API directly.
+// Server-side proxy for card lookups that block direct browser calls with no
+// CORS headers (SWU, confirmed by live-testing fetch() from the deployed
+// app). The fetch happens here, in Deno, where CORS doesn't apply (it's a
+// browser-only restriction); the browser only talks to this function.
+// One Piece, Riftbound and Gundam used to go through here too, to Egman's
+// deckbuilder; they now read our own copy (card_reference, see CLAUDE.md).
 //
 // Deploy from the repo root with:
 //   supabase functions deploy card-lookup-proxy
@@ -39,22 +38,6 @@ function corsHeaders(origin) {
   };
 }
 
-// Egman's deckbuilder (deckbuilder.egmanevents.com) exposes one JSON
-// endpoint per game returning that game's FULL card list — confirmed by a
-// real response sample for Riftbound, One Piece, and Gundam (card_code,
-// name, set_code/set_label, rarity, _defaultImagePath). There's no
-// documented name-filter param, so rather than guess one, we fetch the
-// whole list and do the matching ourselves — the endpoint already proved it
-// works with no query params at all, so this needs no further unverified
-// assumptions.
-//
-// A separate /api/prices/<game> endpoint (same full-list-per-game shape)
-// carries real TCGPlayer-sourced pricing — confirmed by a real sample for
-// all three games: market_price, low_price (unused for now), and
-// tcgplayer_url (a direct link to the real listing, same role as Scryfall's
-// purchase_uris.tcgplayer / pokemontcg.io's tcgplayer.url). Joined back to
-// the card list by card_code, which both endpoints share.
-//
 // Retries a GET once on a 5xx before giving up — matches the light,
 // 1-retry safety net already used for Scryfall (no confirmed flakiness
 // report for this endpoint the way pokemontcg.io has one, so this isn't
@@ -70,106 +53,10 @@ async function fetchWithRetry(url, delayMs = 500) {
   return res;
 }
 
-// A name-only match isn't enough: many of these games reuse the same name
-// across many separate prints (alt art, promos, base-set generics like
-// Gundam's "EX Base" cards, which share that literal name across dozens of
-// otherwise-unrelated cards distinguished only by card_code). setHint — the
-// item's own `set` field, which for these games doubles as wherever a
-// printed set/card code the vision scanner read off the card ends up — is
-// matched against card_code/set_code/set_label to narrow to the exact
-// print. If the hint doesn't match anything (typo, or genuinely no hint),
-// we fall back to the unnarrowed name matches rather than returning empty.
-//
-// numberHint (One Piece, Riftbound, and Gundam — all three Egman-backed
-// games now pass one) is the card's own printed collector number —
-// confirmed real card_code format is "<set code>-<number>" (e.g.
-// "OP01-001", "OGN-310", "GD01-001"), so it's matched against the suffix
-// after the last dash,
-// leading zeros ignored (same convention mergeScanDuplicates in
-// cardUtils.js already uses for the same reason: "0451" and "451" are the
-// same printed number). Tried before setHint/rarityHint, same "number is
-// the strongest disambiguator" priority used for Pokemon/Magic elsewhere in
-// this app — narrows first if it helps, and every later hint still only
-// narrows the result of the previous one, never replaces it with zero.
-async function egmanQuery(gameSlug, name, setHint, rarityHint, numberHint) {
-  const [cardsRes, pricesRes] = await Promise.all([
-    fetchWithRetry(`https://deckbuilder.egmanevents.com/api/cards/${gameSlug}`),
-    fetchWithRetry(`https://deckbuilder.egmanevents.com/api/prices/${gameSlug}`),
-  ]);
-  if (!cardsRes.ok) return [];
-  const cards = await cardsRes.json();
-  const prices = pricesRes.ok ? await pricesRes.json() : [];
-  const priceByCode = new Map((Array.isArray(prices) ? prices : []).map((p) => [p.card_code, p]));
-
-  const nameNeedle = name.toLowerCase();
-  let matches = (Array.isArray(cards) ? cards : [])
-    .filter((c) => (c.name || "").toLowerCase().includes(nameNeedle));
-
-  if (numberHint) {
-    // Accepts either a bare collector number ("001", matching card_code's
-    // suffix after the last dash — what the scanner reports) or the full
-    // printed code ("OP01-001", what a staff member might type by hand) —
-    // whichever form the hint is in, don't force a guess about which one
-    // this caller happened to supply.
-    const needle = numberHint.trim().toLowerCase();
-    const numNeedle = needle.replace(/^0+/, "") || "0";
-    const narrowed = matches.filter((c) => {
-      const code = (c.card_code || "").toLowerCase();
-      if (needle.includes("-") && code.includes(needle)) return true;
-      const suffix = code.includes("-") ? code.split("-").pop() : code;
-      const num = suffix.replace(/^0+/, "") || "0";
-      return num === numNeedle;
-    });
-    if (narrowed.length) matches = narrowed;
-  }
-
-  if (setHint) {
-    const codeNeedle = setHint.toLowerCase();
-    const narrowed = matches.filter((c) =>
-      (c.card_code || "").toLowerCase().includes(codeNeedle) ||
-      (c.set_code || "").toLowerCase().includes(codeNeedle) ||
-      (c.set_label || "").toLowerCase().includes(codeNeedle)
-    );
-    if (narrowed.length) matches = narrowed;
-  }
-
-  // Same narrow-if-it-helps, fall-back-if-not rule as setHint above — safe
-  // to filter on `rarity` directly (not just guessed at) since the same
-  // real response sample that confirmed card_code/set_code/set_label also
-  // confirmed this field.
-  if (rarityHint) {
-    const rarityNeedle = rarityHint.toLowerCase();
-    const narrowed = matches.filter((c) => (c.rarity || "").toLowerCase().includes(rarityNeedle));
-    if (narrowed.length) matches = narrowed;
-  }
-
-  // A generous cap, not 6 — these are just thumbnails in a picker grid, and
-  // a card with many prints (alt art, promos) needs enough of them visible
-  // to actually find the right one. card_code + rarity in the label is what
-  // makes otherwise-identical-looking same-name prints distinguishable.
-  return matches
-    .slice(0, 20)
-    .map((c) => {
-      const priceEntry = priceByCode.get(c.card_code);
-      return {
-        url: c._defaultImagePath ? `https://deckbuilder.egmanevents.com/api/images/${gameSlug}/${c._defaultImagePath}` : null,
-        label: `${c.name} (${c.card_code || c.set_code || ""}${c.rarity ? ' · ' + c.rarity : ''})`,
-        price: priceEntry ? priceEntry.market_price : null,
-        listingUrl: priceEntry ? priceEntry.tcgplayer_url : null,
-        rarity: c.rarity || '',
-      };
-    })
-    .filter((r) => r.url);
-}
-
 // Each provider takes a search string (+ optional set/code hint) and
 // returns the normalized candidate shape the client already expects from
 // cardSearch.js: { url, label }[].
 const PROVIDERS = {
-  onepiece: (query, setHint, rarityHint, numberHint) => egmanQuery('optcg', query, setHint, rarityHint, numberHint),
-  riftbound: (query, setHint, rarityHint, numberHint) => egmanQuery('riftbound', query, setHint, rarityHint, numberHint),
-  gundam: (query, setHint, rarityHint, numberHint) => egmanQuery('gundam', query, setHint, rarityHint, numberHint),
-
   // api.swu-db.com (not www. — that host 404s, the docs page and the API
   // itself live on different subdomains). Confirmed CORS-blocked, and the
   // response shape is confirmed by a real sample: array at data.data,
@@ -183,9 +70,8 @@ const PROVIDERS = {
   // expect), same mismatch risk as Magic's setHint. Rather than guess at
   // that combination, setHint/rarityHint are applied here as a soft,
   // narrow-if-it-helps filter against the ALREADY-fetched name-matched
-  // results' own Set/Rarity fields instead — same egmanQuery-style
-  // narrowing used for the three games above, just without a server-side
-  // query-string filter. `Rarity` (also confirmed real via research, a
+  // results' own Set/Rarity fields instead, with no
+  // server-side query-string filter. `Rarity` (also confirmed real via research, a
   // separate later finding from the original response sample) is read
   // defensively as either casing in case the true field name differs
   // from this app's other confirmed PascalCase fields. numberHint is
