@@ -14,6 +14,8 @@ const GAP_MS = 600;
 // wait when it does: the whole run has to fit in Supabase's 150 seconds.
 const DEFAULT_WAIT_MS = 10000;
 const MAX_WAIT_MS = 15000;
+// Everything waits on these requests, so one that never answers must give up.
+const TIMEOUT_MS = 10000;
 
 // Scryfall requires a real User-Agent and an Accept header.
 const HEADERS = { "User-Agent": "CardCove-PriceCheck/1.0", Accept: "application/json" };
@@ -73,7 +75,7 @@ export function createScryfall({ fetchFn = fetch, sleep = defaultSleep }: {
       first = false;
       let res: Response | null = null;
       try {
-        res = await fetchFn(url, init);
+        res = await fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
       } catch {
         // Counted below as a network error.
       }

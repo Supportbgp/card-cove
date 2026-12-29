@@ -7163,7 +7163,8 @@ and nothing recorded their status (2026-12-28).
   searched, broader name last, one request at a time, 600 ms apart. That
   still matters: a printed flavor name ("Helm's Deep") is only found by search.
 - A 429 waits for `Retry-After` (at most 15 s) and retries once; if still
-  refused, the rest of that batch's requests are skipped. The response's new
+  refused, the rest of that batch's requests are skipped. Requests give up
+  after 10 s, since every game waits on the first one. The response's new
   `scryfallErrors` counts refusals by HTTP status.
 - Scryfall's 404 means "no cards match", so it's now `no_match`, and
   `fetch_failed` for Magic only means Scryfall didn't answer.
