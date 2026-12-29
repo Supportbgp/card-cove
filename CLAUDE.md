@@ -7149,6 +7149,32 @@ saying it had been run. Why is unknown. `phase26_repair_inventory_losses.sql`
 (run the same day) adds both, staff-only. Every other migration's tables and
 columns were then checked against production and exist.
 
+## Price check: Magic lookups within Scryfall's limit
+
+Every daily run lost 10-45 Magic cards to `fetch_failed`, always in the
+later (cheaper) batches: Scryfall allows 2 searches per second, and the check
+sent one per card, 3 at a time, with no pause. The refusals weren't retried,
+and nothing recorded their status (2026-12-28).
+
+- **`supabase/functions/price-check/scryfall.ts`** (no Deno APIs,
+  `scryfall.test.ts`): before the per-card loop, all Magic names in the batch
+  go out in one `/cards/collection` request (up to 75 names each). It returns
+  the same print the search did (checked live). Names it doesn't find are
+  searched, broader name last, one request at a time, 600 ms apart. That
+  still matters: a printed flavor name ("Helm's Deep") is only found by search.
+- A 429 waits for `Retry-After` (at most 15 s) and retries once; if still
+  refused, the rest of that batch's requests are skipped. The response's new
+  `scryfallErrors` counts refusals by HTTP status.
+- Scryfall's 404 means "no cards match", so it's now `no_match`, and
+  `fetch_failed` for Magic only means Scryfall didn't answer.
+- Checked live with the 32 Magic names sampled from two runs' failures: 30
+  priced in 12 requests, no refusals. The other two: a TCGplayer link typed
+  as the name, and Strip Mine, whose default print has no USD price.
+- Not changed: Magic still prices a name's default print, not the copy's own
+  Set or treatment.
+
+**Requires redeploying `price-check`.**
+
 ## Dev skills and review rules
 
 Tools added for design and security work (2026-11-03), checked against
