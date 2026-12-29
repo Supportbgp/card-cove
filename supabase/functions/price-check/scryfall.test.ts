@@ -86,6 +86,13 @@ describe('createScryfall', () => {
     expect(client.errors).toEqual({ 500: 2 });
   });
 
+  it('survives an unreadable batch reply', async () => {
+    const { client } = setup((url) => (url.includes('/collection') ? new Response('<html>') : reply({ data: [card('Opt')] })));
+    await client.loadNames(['Opt']);
+    expect((await client.lookup(['Opt'])).price).toBe(10);
+    expect(client.errors).toEqual({ unreadable: 1 });
+  });
+
   it('counts a dropped connection as a failure, not a missing card', async () => {
     const { client } = setup(() => { throw new Error('offline'); });
     expect((await client.lookup(['Opt'])).reason).toBe('fetch_failed');

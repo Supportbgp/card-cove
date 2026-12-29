@@ -112,7 +112,15 @@ export function createScryfall({ fetchFn = fetch, sleep = defaultSleep }: {
         body: JSON.stringify({ identifiers }),
       });
       if (!res || !res.ok) continue;
-      for (const card of (await res.json()).data || []) {
+      let cards = [];
+      try {
+        cards = (await res.json()).data || [];
+      } catch {
+        // This runs before any card of any game is checked, so an unreadable
+        // reply must not stop the whole run.
+        errors.unreadable = (errors.unreadable || 0) + 1;
+      }
+      for (const card of cards) {
         const full = nameKey(card.name);
         byName.set(full, card);
         const front = full.split(" // ")[0];
