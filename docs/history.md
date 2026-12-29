@@ -7373,3 +7373,19 @@ SQL to restore them two weeks later (2026-12-29).
 - Not covered: "Reset all data" and an Import "Replace" have no Undo button.
   Their cards can be restored from Change history, 300 at a time.
 - No migration and no Edge Function change.
+
+## Imports without SKUs no longer replace other cards
+
+Found 2026-12-29 while looking for duplicates from imports. A row with no SKU
+got `noSKU-<row number>`, counted from zero in every file, and saving matched
+it to the card an earlier file had left under that SKU. So a second file with
+no SKU column replaced the first one's cards one by one.
+
+- Made-up SKUs are now `import-<time>-<row>`, like the scanner's and the
+  quotes', so no two imports share one. Existing `noSKU-<n>` cards keep theirs.
+- The trade-off: importing the same file without SKUs twice used to replace
+  its own cards, and now adds copies. The Merge note and the staff docs say so.
+- Production's change history (from November 2026) shows no card replaced
+  this way. Earlier imports can't be checked.
+- The same check found one likely duplicate from an import, Rust Harvester in
+  the Red magic binder. The shop has two copies, so both entries stay.

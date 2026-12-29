@@ -135,8 +135,9 @@ They need the `SUPABASE_SERVICE_ROLE_KEY` repo secret and call production only.
   photo, kept in IndexedDB on the device). Both end in the shared
   `ScanReview`. Duplicates merge only when game, name **and** number match.
 - **Import**: Merge changes only the fields a row fills in, and the batch
-  binder and channels apply to new cards only. Replace swaps the whole
-  catalog. The Quotes import reads the shop's old spreadsheet layout.
+  binder and channels apply to new cards only. A row with no SKU is always a
+  new card, with a made-up SKU no other import reuses. Replace swaps the
+  whole catalog. The Quotes import reads the shop's old spreadsheet layout.
 - **Price alerts**: `price-check` compares Our Price with the market price
   for that condition, for in-stock cards at or above a floor (Pricing
   settings). It never changes a price, and a spike on a guessed print is

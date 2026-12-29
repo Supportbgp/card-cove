@@ -42,6 +42,12 @@ export default function ImportExportSection() {
         keeps its channels, and only moves to another binder if the file has
         a location column with a value for it.
       </DocsCallout>
+      <DocsCallout kind="warn">
+        A row with no SKU is always added as a new card, because there's
+        nothing to match it by. Don't import the same file without SKUs
+        twice, or you'll get copies. To update cards you already have,
+        export the catalog first and edit that file: it has the SKUs.
+      </DocsCallout>
       <DocsCallout kind="note">
         Rows with no image already found get one searched automatically in
         the background — there's no review step here (unlike the Scanner),
