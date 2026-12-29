@@ -962,8 +962,14 @@ Everything else found:
   `npm update`/`npm audit fix` crash here ("reading 'edgesOut'"). Run
   `npx npm@11 update --save --package-lock-only`, then plain
   `npm install --package-lock-only` so the lock file also works with GitHub's
-  npm 10, then `npm ci`. `npm audit` still lists `vite`/`esbuild`: that
-  needs Vite 5 → 8, and only affects the local dev server and build.
+  npm 10, then `npm ci`. `npm audit` was clean after it.
+- **Vite 8** (from 5, 2026-12-28; a critical dev-server hole with `--host`
+  needed it): `build.target` in `vite.config.js` keeps Vite 5's browser
+  list, since Vite 8's default drops iOS before 16.4 and customers open the
+  public pages. The deploy now builds on Node 22, like the tests. e2e runs on
+  the dev server, so after a Vite upgrade also run it against built files:
+  `npx vite build --mode harness --outDir <tmp>`, then `npx vite preview`
+  with the same `--mode`/`--outDir` and `--port 5183`, then the suite.
 - **Fixed**: the catalog (and every other full-table read — `sync_queue`,
   `quotes`, `sorting_queue`, the public binder view) was silently
   truncated once it crossed **1000 real rows** — a real production
