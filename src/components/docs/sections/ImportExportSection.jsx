@@ -126,8 +126,9 @@ export default function ImportExportSection() {
       <DocsCallout kind="warn">
         This wipes the entire catalog and sync queue for <em>everyone</em>{' '}
         sharing this Card Cove login — not just your own session. It asks you
-        to type a confirmation password first. There's no undo (the Change
-        history still records what each deleted card was).
+        to type a confirmation password first. There's no undo button. Change
+        history still has the deleted cards, but it shows the latest 300 at a
+        time.
       </DocsCallout>
     </DocsSection>
   );

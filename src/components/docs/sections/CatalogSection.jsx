@@ -35,7 +35,25 @@ export default function CatalogSection() {
         reveals a batch action bar: <strong>Mark sold</strong> or{' '}
         <strong>Delete</strong>, both of which ask you to confirm first. See{' '}
         <a href="#selling-an-item">Selling an item</a> for what Mark sold
-        actually does. Deleting is permanent.
+        actually does.
+      </p>
+
+      <h3>Deleting, and getting a card back</h3>
+      <p>
+        Before deleting, the app tells you if none will be left in stock. If
+        you're removing duplicates and it says{' '}
+        <strong>"You selected every copy"</strong>, cancel and keep one of
+        each. Sold a card? Use Mark sold instead, so it shows in Reports.
+      </p>
+      <p>
+        Right after deleting, tap <strong>Undo</strong> in the message at the
+        bottom (it stays for a few seconds). Later, open{' '}
+        <strong>Change history</strong> at the bottom of the page, tick{' '}
+        <strong>Only deleted cards</strong>, and use <strong>Restore</strong>{' '}
+        on one card, or select several and restore them together. They go back
+        to the binder they were in, with their price, notes and quantity.
+        Photos uploaded from a device can't be brought back this way, only
+        with Undo.
       </p>
 
       <h3>Duplicating an item</h3>

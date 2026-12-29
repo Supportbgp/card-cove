@@ -102,7 +102,8 @@ export default function EditingItemSection() {
       <p>
         <strong>Save</strong> is disabled while the name is blank or a save
         is already in progress. <strong>Delete</strong> asks for
-        confirmation on an existing item — it's permanent — and just closes
+        confirmation on an existing item (you can{' '}
+        <a href="#catalog">undo or restore it</a>), and just closes
         the modal without asking if you're adding a brand-new item you
         haven't saved yet.
       </p>
@@ -123,7 +124,7 @@ export default function EditingItemSection() {
         edited, sold or deleted, with the old and new value and the time.
         Search by card name, SKU or binder (e.g. "Power Packs") to answer
         "where did this card go?". Deleted cards show up there too, with what
-        they were. The history starts from when it was turned on; older moves
+        they were and a <strong>Restore</strong> button. The history starts from when it was turned on; older moves
         weren't recorded.
       </p>
 

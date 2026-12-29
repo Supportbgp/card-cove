@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabaseClient, SHARED_LOGIN_EMAIL } from '../lib/supabase.js';
 
-export default function ConfirmModal({ message, title, requirePassword, onResolve }) {
+// `confirmLabel` names the action on the button; `safe` drops its red, for a
+// question about something that isn't destructive.
+export default function ConfirmModal({ message, title, requirePassword, confirmLabel = 'Confirm', safe = false, onResolve }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,7 +55,7 @@ export default function ConfirmModal({ message, title, requirePassword, onResolv
         )}
         <div className="modal-foot">
           <button className="btn ghost small" onClick={() => onResolve(false)}>Cancel</button>
-          <button className="btn danger small" disabled={busy} onClick={handleOk}>Confirm</button>
+          <button className={`btn small${safe ? '' : ' danger'}`} disabled={busy} onClick={handleOk}>{confirmLabel}</button>
         </div>
       </div>
     </div>

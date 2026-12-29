@@ -1,5 +1,6 @@
 /* Change history (CLAUDE.md "Change history and safer saves"): the list on
-   a card's Edit screen and Import / Export's Change history window. */
+   a card's Edit screen and the footer's Change history window, plus the
+   notes in the Delete and Restore questions. */
 
 .history-section {
   margin-top: 12px;
@@ -77,7 +78,57 @@
   margin-bottom: 14px;
 }
 
-.history-search label {
+/* Delete / Restore questions (DeleteMessage.jsx, ChangeHistoryModal.jsx) */
+.delete-note,
+.delete-warning {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.delete-warning {
+  padding: 10px 12px;
+  border: 1px solid var(--rust);
+  border-radius: 8px;
+  background: var(--rust-soft);
+  color: var(--ink);
+}
+
+.history-restore {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.history-back {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--green);
+}
+
+.history-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.history-pick input { width: 18px; height: 18px; margin: 0; }
+
+.history-bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-search label:not(.history-pick) {
   display: block;
   font-size: 12px;
   color: var(--ink-soft);
@@ -99,5 +150,7 @@
 @media (max-width: 640px) {
   .history-time { margin-left: 0; flex-basis: 100%; }
   .history-search-row input { height: 44px; flex-basis: 100%; }
+  .history-pick,
+  .history-restore .btn { min-height: 44px; }
   .history-search-row .btn { flex: 1; }
 }

@@ -4,7 +4,7 @@ import { loadSession, isStaffUser } from './lib/staffAccess.js';
 import NoStaffAccess from './components/NoStaffAccess.jsx';
 import { lossReasonLabel } from './lib/reportUtils.js';
 import {
-  dbLoadAll, dbUpsertCard, dbUpsertCards, dbSaveCardChanges, dbSaveCardsChanges, dbDeleteCard, dbDeleteCards, dbClearCatalog,
+  dbLoadAll, dbUpsertCard, dbUpsertCards, dbSaveCardChanges, dbSaveCardsChanges, dbDeleteCard, dbClearCatalog,
   dbInsertTickets, dbUpdateTicketStamp, dbClearQueue, dbUpdatePlatformStatus, dbInsertSales, dbLoadSales, dbUpdateSale,
   dbDeleteTickets, dbDeleteSaleForTicket,
   dbLoadSalesForSku, dbSetSaleRefunded, dbInsertLoss, dbDeleteLoss, dbLoadLosses, dbFindLossForTicket,
@@ -41,6 +41,7 @@ import HotCardsTab from './components/hot/HotCardsTab.jsx';
 import AppFooter from './components/AppFooter.jsx';
 import OpeningsTab from './components/openings/OpeningsTab.jsx';
 import { useOpenings } from './hooks/useOpenings.js';
+import { useDeletes } from './hooks/useDeletes.js';
 import { priceOrderingWarning, priceVsMarketValueWarning } from './lib/priceWarnings.js';
 
 const TABS = [
@@ -304,18 +305,7 @@ export default function App() {
     else toast(`Saved ${record.name}`);
   }
 
-  async function handleDeleteCard(sku) {
-    await dbDeleteCard(sku, toast);
-    setCatalog(prev => prev.filter(c => c.sku !== sku));
-    toast("Item deleted");
-  }
-
-  async function handleBatchDelete(skus) {
-    const count = skus.size;
-    await dbDeleteCards(skus, toast);
-    setCatalog(prev => prev.filter(c => !skus.has(c.sku)));
-    toast(`Deleted ${count} item(s)`);
-  }
+  const { deleteCards, restoreCards } = useDeletes({ catalogRef, setCatalog, toast });
 
   async function handleBatchSell(skus) {
     let affected = 0;
@@ -880,8 +870,7 @@ export default function App() {
         <CatalogPanel
           catalog={catalog}
           onSaveCard={handleSaveCard}
-          onDeleteCard={handleDeleteCard}
-          onBatchDelete={handleBatchDelete}
+          onDeleteCards={deleteCards}
           onBatchSell={handleBatchSell}
           onSellPartial={handleSellPartial}
           onTogglePlatformStatus={handleTogglePlatformStatus}
@@ -972,7 +961,7 @@ export default function App() {
         <HotCardsTab hot={hot} />
       </div>
 
-      <AppFooter onOpenSettings={() => setShowSettings(true)} onLogout={handleLogout} />
+      <AppFooter onOpenSettings={() => setShowSettings(true)} onLogout={handleLogout} catalog={catalog} onRestoreCards={restoreCards} />
       {showSettings && (
         <SettingsModal
           multipliers={multipliers}
