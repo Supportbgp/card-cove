@@ -46,7 +46,9 @@ export default function ImportExportSection() {
         A row with no SKU is always added as a new card, because there's
         nothing to match it by. Don't import the same file without SKUs
         twice, or you'll get copies. To update cards you already have,
-        export the catalog first and edit that file: it has the SKUs.
+        export the catalog first and edit that file: it has the SKUs. If the
+        connection drops, the import says it's waiting and saves on its own
+        later, so don't repeat it.
       </DocsCallout>
       <DocsCallout kind="note">
         Rows with no image already found get one searched automatically in

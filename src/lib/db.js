@@ -139,8 +139,8 @@ export async function dbUpsertCard(card, toast) {
 }
 
 export async function dbUpsertCards(cards, toast) {
-  if (!cards.length) return;
-  await runWrite({ table: 'catalog', action: 'upsert', rows: cards.map(cardToRow), label: `Saving ${cards.length} item(s)` }, reportTo(toast));
+  if (!cards.length) return { ok: true, queued: false };
+  return runWrite({ table: 'catalog', action: 'upsert', rows: cards.map(cardToRow), label: `Saving ${cards.length} item(s)` }, reportTo(toast));
 }
 
 function sameValue(a, b) {

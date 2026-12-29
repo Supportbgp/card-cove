@@ -75,3 +75,23 @@ test('files without SKUs only add cards, never replace the ones from an earlier 
   expect(rows.map(r => [r[0], r[1]])).toEqual([['Magda', 3], ['Oko', 10], ['Sol Ring', 2], ['Charizard', 300]]);
   expect(new Set(rows.map(r => r[2])).size).toBe(4);
 });
+
+test('an import made offline says it is waiting, shows its cards, and saves them once', async ({ page }) => {
+  await seedHarness(page, { seed: catalogSeed([other]) });
+  await page.goto('./');
+  await page.locator('.tab', { hasText: 'Import / Export' }).click();
+  await page.locator('input[accept=".csv,.xlsx"]').setInputFiles({
+    name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Game,Price\nOko,Magic,10\nSol Ring,Magic,2'),
+  });
+  await page.locator('#imp_posChannel').check();
+  await page.locator('#imp_skipImageSearch').check();
+  await page.evaluate(() => { window.__HARNESS_FAIL_WRITES__ = 1000; });
+  await page.getByRole('button', { name: 'Import rows' }).click();
+  await expect(page.getByText("Don't import the file again, or you'll get copies.")).toBeVisible();
+  await expect(page.locator('.tab', { hasText: 'Catalog' })).toContainText('3');
+
+  await page.evaluate(() => { window.__HARNESS_FAIL_WRITES__ = 0; });
+  await page.locator('.waiting-saves-badge').click();
+  await expect(page.locator('.waiting-saves-badge')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__HARNESS_DB__.catalog.map(r => r.name))).toEqual(['Pikachu', 'Oko', 'Sol Ring']);
+});

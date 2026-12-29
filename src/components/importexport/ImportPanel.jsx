@@ -253,7 +253,20 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
     }
 
     setStatus({ text: "Saving…", kind: "" });
-    await onImport(newRows, embedded ? "merge" : importMode, mergeBases);
+    const saved = await onImport(newRows, embedded ? "merge" : importMode, mergeBases);
+    if (saved === 'refused') {
+      setStatus({ text: "The new cards weren't saved. Fix the file or try again.", kind: "err" });
+      return;
+    }
+    if (saved === 'waiting') {
+      setStatus({
+        text: "No connection: this import is waiting on this device and will be saved on its own. Don't import the file again, or you'll get copies.",
+        kind: "err",
+      });
+      setShowMapSection(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     const slabCount = newRows.filter(r => r.itemType === "slab").length;
     const keptCount = mergeBases.size;
     setStatus({
