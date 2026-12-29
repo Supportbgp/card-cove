@@ -958,6 +958,12 @@ Everything else found:
   working on GitHub Actions' runners (that's what the deploy workflow's
   `npm ci` step does on every run), but it'll fail in any environment
   without that egress (e.g. a network-restricted sandbox).
+- **Updating packages** (last done 2026-12-28, no major versions): npm 10's
+  `npm update`/`npm audit fix` crash here ("reading 'edgesOut'"). Run
+  `npx npm@11 update --save --package-lock-only`, then plain
+  `npm install --package-lock-only` so the lock file also works with GitHub's
+  npm 10, then `npm ci`. `npm audit` still lists `vite`/`esbuild`: that
+  needs Vite 5 → 8, and only affects the local dev server and build.
 - **Fixed**: the catalog (and every other full-table read — `sync_queue`,
   `quotes`, `sorting_queue`, the public binder view) was silently
   truncated once it crossed **1000 real rows** — a real production
