@@ -24,10 +24,13 @@ export default defineConfig(({ mode }) => {
   return {
     base: mode === 'staging' ? '/card-cove/staging/' : '/card-cove/',
     plugins: [react()],
+    // The browsers Vite 5 built for. Vite 8's own default starts at iOS 16.4,
+    // and customers open the public pages on whatever phone they have.
+    build: { target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'] },
     resolve: mode === 'harness' ? {
       // Exact-string aliases, not a regex — every relative form actually used
       // in the codebase (`./supabase.js`, `./lib/supabase.js`,
-      // `../lib/supabase.js`) needs its own entry since @rollup/plugin-alias
+      // `../lib/supabase.js`) needs its own entry since an alias
       // matches the literal import specifier as written, not a resolved path.
       alias: ['./supabase.js', './lib/supabase.js', '../lib/supabase.js'].map((find) => ({
         find,
