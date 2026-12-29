@@ -29,9 +29,14 @@ describe('deleteImpact', () => {
 });
 
 describe('restoreOverlap', () => {
+  it('says when the copy in the catalog was sold, preferring one in stock', () => {
+    const sold = card('m1', 'Magda', { sold: true, qty: 0 });
+    expect(restoreOverlap([card('y', 'Magda')], [sold]).alreadyHere).toEqual(['Magda (sold)']);
+    expect(restoreOverlap([card('y', 'Magda')], [sold, card('m2', 'Magda')]).alreadyHere).toEqual(['Magda (Backlog)']);
+  });
   it('names cards already in stock and cards picked twice', () => {
     const r = restoreOverlap([card('x1', 'Oko'), card('x2', 'Oko'), card('y', 'Magda')], [card('m', 'Magda')]);
-    expect(r).toEqual({ alreadyInStock: ['Magda (Backlog)'], pickedTwice: ['Oko'] });
+    expect(r).toEqual({ alreadyHere: ['Magda (Backlog)'], pickedTwice: ['Oko'] });
   });
 });
 

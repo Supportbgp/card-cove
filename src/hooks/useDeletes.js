@@ -1,13 +1,13 @@
 import { useRef } from 'react';
 import { dbDeleteCards } from '../lib/db.js';
-import { dbLoadDeletedCards, dbRestoreCards } from '../lib/deletesDb.js';
+import { dbLoadCardsBySku, dbLoadDeletedCards, dbRestoreCards, dropDeadLinks } from '../lib/deletesDb.js';
 import { pendingWriteCount } from '../lib/writeQueue.js';
 
 const what = (cards) => (cards.length === 1 ? cards[0].name : `${cards.length} items`);
 
 // Deleting catalog cards, with Undo in the toast, and restoring them later
 // from Change history (docs/history.md "Undo and restore deleted cards").
-export function useDeletes({ catalogRef, setCatalog, quotes, openings, toast }) {
+export function useDeletes({ catalogRef, setCatalog, toast }) {
   const restoring = useRef(new Set());
 
   async function deleteCards(skus) {
@@ -37,36 +37,29 @@ export function useDeletes({ catalogRef, setCatalog, quotes, openings, toast }) 
     }));
   }
 
-  // A quote or opening deleted since would make the database refuse the
-  // card, so a link to one that's gone is dropped.
-  function withLiveLinks(card) {
-    const gone = (id, list) => id && list.length > 0 && !list.some(x => x.id === id);
-    return {
-      ...card,
-      sourceQuoteId: gone(card.sourceQuoteId, quotes) ? null : card.sourceQuoteId,
-      sourceOpeningId: gone(card.sourceOpeningId, openings) ? null : card.sourceOpeningId,
-    };
-  }
-
   // Resolves to whether the cards are back (or waiting to be saved).
   async function restoreCards(cards) {
     const here = new Set(catalogRef.current.map(c => c.sku));
     const now = Date.now();
-    const list = cards.filter(c => !here.has(c.sku) && !restoring.current.has(c.sku))
-      .map(c => ({ ...withLiveLinks(c), lastUpdated: now }));
-    if (!list.length) return false;
-    list.forEach(c => restoring.current.add(c.sku));
+    const wanted = cards.filter(c => !here.has(c.sku) && !restoring.current.has(c.sku))
+      .map(c => ({ ...c, lastUpdated: now }));
+    if (!wanted.length) return false;
+    wanted.forEach(c => restoring.current.add(c.sku));
     try {
+      const list = await dropDeadLinks(wanted);
       const result = await dbRestoreCards(list, toast);
       if (!result.ok && !result.queued) return false;
+      // Someone else may have restored (and edited) one of these already; the
+      // database kept theirs, so show that and not our copy.
+      const saved = result.ok ? await dbLoadCardsBySku(list.map(c => c.sku)) : new Map();
       setCatalog(prev => {
         const have = new Set(prev.map(c => c.sku));
-        return prev.concat(list.filter(c => !have.has(c.sku)));
+        return prev.concat(list.filter(c => !have.has(c.sku)).map(c => saved.get(c.sku) || c));
       });
       toast(`Restored ${what(list)}`);
       return true;
     } finally {
-      list.forEach(c => restoring.current.delete(c.sku));
+      wanted.forEach(c => restoring.current.delete(c.sku));
     }
   }
 

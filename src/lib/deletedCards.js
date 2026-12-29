@@ -38,19 +38,25 @@ export function deleteImpact(cards, catalog) {
   return { allCopies, onlyCopies };
 }
 
-// Before restoring: cards that already have a copy in stock, and cards
-// picked more than once (both deleted copies of a duplicate).
+// Before restoring: cards that already have a copy in the catalog, sold or
+// not (changing a SKU logs a delete of the old one, and the renamed card may
+// have sold since), and cards picked more than once (both deleted copies of
+// a duplicate). An unsold copy is named before a sold one.
 export function restoreOverlap(cards, catalog) {
-  const stock = new Map();
-  for (const c of catalog) if (inStock(c) && !stock.has(sameCardKey(c))) stock.set(sameCardKey(c), c);
-  const alreadyInStock = [];
+  const copies = new Map();
+  for (const c of catalog) {
+    const known = copies.get(sameCardKey(c));
+    if (!known || (!inStock(known) && inStock(c))) copies.set(sameCardKey(c), c);
+  }
+  const alreadyHere = [];
   const pickedTwice = [];
   for (const [key, group] of groupByCard(cards)) {
-    const match = stock.get(key);
-    if (match) alreadyInStock.push(match.location ? `${match.name} (${match.location})` : match.name);
+    const match = copies.get(key);
+    const where = match && (inStock(match) ? match.location : 'sold');
+    if (match) alreadyHere.push(where ? `${match.name} (${where})` : match.name);
     if (group.length > 1) pickedTwice.push(group[0].name);
   }
-  return { alreadyInStock, pickedTwice };
+  return { alreadyHere, pickedTwice };
 }
 
 export function listNames(names, max = 4) {

@@ -36,3 +36,41 @@ export async function dbRestoreCards(cards, toast) {
     label: cards.length === 1 ? `Restoring ${cards[0].name}` : `Restoring ${cards.length} items`,
   }, (msg) => toast(msg, true));
 }
+
+// sku -> the card as the database has it now. Missing if it couldn't be read.
+export async function dbLoadCardsBySku(skus) {
+  const found = new Map();
+  for (let i = 0; i < skus.length; i += SKUS_PER_REQUEST) {
+    const { data } = await supabaseClient.from('catalog').select('*').in('sku', skus.slice(i, i + SKUS_PER_REQUEST));
+    for (const row of data || []) found.set(row.sku, rowToCard(row));
+  }
+  return found;
+}
+
+async function goneIds(table, ids) {
+  const wanted = [...new Set(ids.filter(Boolean))];
+  const gone = new Set();
+  for (let i = 0; i < wanted.length; i += SKUS_PER_REQUEST) {
+    const chunk = wanted.slice(i, i + SKUS_PER_REQUEST);
+    const { data, error } = await supabaseClient.from(table).select('id').in('id', chunk);
+    if (error) continue; // unknown isn't gone: keep the links
+    const found = new Set((data || []).map(r => r.id));
+    for (const id of chunk) if (!found.has(id)) gone.add(id);
+  }
+  return gone;
+}
+
+// A quote or opening deleted since would make the database refuse the card,
+// so a link to one that's gone is dropped. Asked of the database, not this
+// device's lists: openings get no live updates, so a new one may be missing.
+export async function dropDeadLinks(cards) {
+  const [quotes, openings] = await Promise.all([
+    goneIds('quotes', cards.map(c => c.sourceQuoteId)),
+    goneIds('openings', cards.map(c => c.sourceOpeningId)),
+  ]);
+  return cards.map(c => ({
+    ...c,
+    sourceQuoteId: quotes.has(c.sourceQuoteId) ? null : c.sourceQuoteId,
+    sourceOpeningId: openings.has(c.sourceOpeningId) ? null : c.sourceOpeningId,
+  }));
+}

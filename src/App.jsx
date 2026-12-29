@@ -305,9 +305,7 @@ export default function App() {
     else toast(`Saved ${record.name}`);
   }
 
-  const { deleteCards, restoreCards } = useDeletes({
-    catalogRef, setCatalog, quotes, openings: openingsState.openings, toast,
-  });
+  const { deleteCards, restoreCards } = useDeletes({ catalogRef, setCatalog, toast });
 
   async function handleBatchSell(skus) {
     let affected = 0;

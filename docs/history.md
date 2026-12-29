@@ -7362,12 +7362,14 @@ SQL to restore them two weeks later (2026-12-29).
   used.
 - **Restore** in Change history, one card or several ("Only deleted cards").
   Only a card's latest delete can be restored. It warns when the card is
-  already in stock, or picked twice, so restoring can't quietly bring the
-  duplicates back. Changing a SKU also logs a delete of the old one, which
-  the same warning covers.
+  already in the catalog, sold or not, or picked twice, so restoring can't
+  quietly bring duplicates back. Changing a SKU also logs a delete of the old
+  one; unless the name changed too, the same warning covers that.
 - Both insert with `ignoreDuplicates`, so a repeat or a replay from the retry
-  queue never overwrites a card. A link to a quote or opening deleted since
-  is dropped, or the database would refuse the card.
+  queue never overwrites a card; the screen then shows what the database
+  kept. A link to a quote or opening deleted since is dropped, or the
+  database would refuse the card. That is checked in the database, since
+  openings get no live updates.
 - Not covered: "Reset all data" and an Import "Replace" have no Undo button.
   Their cards can be restored from Change history, 300 at a time.
 - No migration and no Edge Function change.

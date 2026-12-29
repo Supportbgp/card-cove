@@ -56,14 +56,14 @@ export default function ChangeHistoryModal({ catalog = [], onRestore, onClose })
         setError("Couldn't load what was deleted, so nothing was restored. Try again.");
         return;
       }
-      const { alreadyInStock, pickedTwice } = restoreOverlap(cards, catalog);
-      if (cards.length > 1 || alreadyInStock.length) {
+      const { alreadyHere, pickedTwice } = restoreOverlap(cards, catalog);
+      if (cards.length > 1 || alreadyHere.length) {
         const ok = await showConfirm((
           <>
             <span>{cards.length === 1 ? `${cards[0].name} goes back to the binder it was in.` : 'They go back to the binders they were in.'}</span>
-            {alreadyInStock.length > 0 && (
+            {alreadyHere.length > 0 && (
               <span className="delete-warning">
-                <strong>Already in stock: </strong>{listNames(alreadyInStock)}. Restoring adds another entry.
+                <strong>Already in the catalog: </strong>{listNames(alreadyHere)}. Restoring adds another entry.
               </span>
             )}
             {pickedTwice.length > 0 && (

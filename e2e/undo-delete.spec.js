@@ -71,7 +71,7 @@ test('deleting every copy warns; keeping one does not; both can be restored from
   await expect(history.getByText('Back in the catalog')).toHaveCount(1);
   expect(await skus(page)).toHaveLength(2);
   await history.getByRole('button', { name: 'Restore Kambal' }).click();
-  await expect(ask).toContainText('Already in stock: Kambal (Backlog)');
+  await expect(ask).toContainText('Already in the catalog: Kambal (Backlog)');
   await ask.getByRole('button', { name: 'Restore' }).click();
   await expect(history.getByText('Back in the catalog')).toHaveCount(2);
   expect(await skus(page)).toEqual(['k1', 'k2', 's1']);
