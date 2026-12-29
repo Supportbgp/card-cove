@@ -34,6 +34,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isServiceRoleRequest } from "./auth.ts";
+import { createScryfall } from "./scryfall.ts";
 
 // Light 1-retry-on-5xx safety net, same reasoning already used throughout
 // cardSearch.js/card-lookup-proxy — none of these providers have a
@@ -162,51 +163,10 @@ async function withNameFallback(item, queryOnce) {
 // three was actually happening — this is what lets the next run's response
 // say that directly instead of requiring another guess-and-redeploy cycle.
 
-function scryfallPrice(c) {
-  const p = c.prices;
-  if (!p) return null;
-  if (p.usd != null) return Number(p.usd);
-  if (p.usd_foil != null) return Number(p.usd_foil);
-  if (p.usd_etched != null) return Number(p.usd_etched);
-  if (p.usd_glossy != null) return Number(p.usd_glossy);
-  return null;
-}
-
-async function magicPrice(item) {
-  return withNameFallback(item, async (name) => {
-    // Scryfall's API rules ask every client to send a real User-Agent and
-    // Accept header, and it rejects some HTTP libraries' default User-Agent
-    // outright (confirmed: Node's gets a 400 "generic_user_agent"). Deno's
-    // default has been accepted so far, but this doesn't depend on that.
-    const res = await fetchWithRetry(`https://api.scryfall.com/cards/search?q=${encodeURIComponent(name)}`, 500, {
-      headers: { "User-Agent": "CardCove-PriceCheck/1.0", Accept: "application/json" },
-    });
-    if (!res.ok) return { price: null, reason: "fetch_failed" };
-    const data = await res.json();
-    // Scryfall's plain search matches each word separately and returns
-    // results alphabetically, so the first result isn't necessarily the card
-    // searched for — confirmed live: "Sol Ring" came back as "Searing
-    // Soloist" first. Prefer a result whose name (or a double-faced card's
-    // front face) equals the searched name; fall back to the first only if
-    // none does.
-    const results = data.data || [];
-    const wanted = name.trim().toLowerCase();
-    const card = results.find((c) => {
-      const n = (c.name || "").toLowerCase();
-      return n === wanted || n.split(" // ")[0] === wanted;
-    }) || results[0];
-    if (!card) return { price: null, reason: "no_match" };
-    const price = scryfallPrice(card);
-    const image = (card.image_uris && card.image_uris.normal) ||
-      (card.card_faces && card.card_faces[0] && card.card_faces[0].image_uris && card.card_faces[0].image_uris.normal) || "";
-    return {
-      price, reason: price == null ? "no_price" : null,
-      match: {
-        name: card.name || "", set: card.set_name || "", number: card.collector_number || "",
-        image, url: (card.purchase_uris && card.purchase_uris.tcgplayer) || "", basis: null,
-      },
-    };
-  });
+// Magic — Scryfall, see scryfall.ts (its names are loaded in one go before
+// the per-card loop starts).
+async function magicPrice(item, { scryfall }) {
+  return scryfall.lookup(dashFallbackNames(item.name));
 }
 
 // Pokemon — TCGdex (api.tcgdex.net), replacing pokemontcg.io, which folded
@@ -452,7 +412,7 @@ async function lorcanaPrice(item) {
 // of the raw name itself ("Boa Hancock (028) (Alternate Art)"), so the name
 // isn't cleaned here, and it says how surely the print was identified: a
 // spike on a 'guess' isn't raised as an alert, same as Pokemon.
-async function referencePrice(item, admin) {
+async function referencePrice(item, { admin }) {
   const { data, error } = await admin.rpc("card_reference_search", {
     p_game: item.game, p_name: item.name || "", p_set: item.set_name || "",
     p_rarity: item.rarity || "", p_printing: item.printing || "", p_limit: 1,
@@ -543,11 +503,11 @@ function isSkippedJapaneseItem(item) {
   return item.game === "Pokemon" && JAPANESE_ITEM_RE.test(item.name || "");
 }
 
-async function lookupPrice(item, admin) {
+async function lookupPrice(item, ctx) {
   const fn = PRICE_LOOKUPS[item.game];
   if (!fn) return { price: null, reason: "no_lookup" };
   try {
-    return await fn(item, admin);
+    return await fn(item, ctx);
   } catch {
     return { price: null, reason: "exception" };
   }
@@ -714,6 +674,10 @@ Deno.serve(async (req) => {
   const MAX_SAMPLE_FAILURES = 15;
 
   const startedAt = Date.now();
+  const scryfall = createScryfall();
+  await scryfall.loadNames(
+    (items || []).filter((i) => i.game === "Magic").flatMap((i) => dashFallbackNames(i.name)),
+  );
   await runWithConcurrency(items || [], CONCURRENCY, async (item) => {
     // Stop starting new lookups once the run is close to Supabase's real
     // 150s idle-timeout wall (see RUN_DEADLINE_MS above) — an in-flight
@@ -733,7 +697,7 @@ Deno.serve(async (req) => {
       skippedJapanese++;
       return;
     }
-    const { price, reason, match } = await lookupPrice(item, admin);
+    const { price, reason, match } = await lookupPrice(item, { admin, scryfall });
     if (price == null) {
       failed++;
       failedByGame[item.game] = (failedByGame[item.game] || 0) + 1;
@@ -828,6 +792,7 @@ Deno.serve(async (req) => {
     total: (items || []).length, checked, spikes, failed, skippedJapanese,
     truncated: skippedForTime > 0, skippedForTime,
     checkedByGame, failedByGame, failedByReason, failedDetail, sampleFailures,
+    scryfallErrors: scryfall.errors,
     guessedSpikes, sampleGuessedSpikes,
     alertInsertErrors, firstAlertInsertError,
   }, 200);
