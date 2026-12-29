@@ -174,6 +174,10 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
     // difference against this same copy, so a change another device made
     // to that card while this import ran isn't written back over.
     const mergeBases = new Map();
+    // A row with no SKU gets one no other import can reuse. They used to be
+    // "noSKU-<n>", counted from zero in every file, so a second file without
+    // SKUs replaced the first one's cards.
+    const madeUpSku = `import-${Date.now()}`;
     const newRows = rows.map((r, i) => {
       const rawName = mapping.name ? r[mapping.name] : "Unnamed";
       let detected = { name: rawName, itemType: "single", grader: "", grade: "" };
@@ -181,7 +185,7 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
       const perRowLocation = mapping.location ? (r[mapping.location] || "").trim() : "";
       const card = normalizeCard({
         // Trimmed, so a stray space from a spreadsheet export still matches.
-        sku: (mapping.sku ? String(r[mapping.sku] ?? "").trim() : "") || ("noSKU-" + i),
+        sku: (mapping.sku ? String(r[mapping.sku] ?? "").trim() : "") || `${madeUpSku}-${i}`,
         name: autoGrade ? detected.name : rawName,
         set: mapping.set ? r[mapping.set] : "",
         game: mapping.game ? r[mapping.game] : "",
@@ -209,8 +213,6 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
           return isNaN(parsed) ? Date.now() : parsed;
         })(),
       });
-      // Only a SKU the file really has: a made-up "noSKU-<n>" can match an
-      // unrelated card from an earlier import, and merging would mix the two.
       const fileSku = mapping.sku ? String(r[mapping.sku] ?? "").trim() : "";
       const existing = fileSku ? bySku.get(card.sku) : null;
       if (!existing) return card;
@@ -251,7 +253,20 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
     }
 
     setStatus({ text: "Saving…", kind: "" });
-    await onImport(newRows, embedded ? "merge" : importMode, mergeBases);
+    const saved = await onImport(newRows, embedded ? "merge" : importMode, mergeBases);
+    if (saved === 'refused') {
+      setStatus({ text: "The new cards weren't saved. Fix the file or try again.", kind: "err" });
+      return;
+    }
+    if (saved === 'waiting') {
+      setStatus({
+        text: "No connection: this import is waiting on this device and will be saved on its own. Don't import the file again, or you'll get copies.",
+        kind: "err",
+      });
+      setShowMapSection(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     const slabCount = newRows.filter(r => r.itemType === "slab").length;
     const keptCount = mergeBases.size;
     setStatus({
@@ -374,6 +389,7 @@ export default function ImportPanel({ catalog, locations, onImport, embedded = f
             <div className="import-merge-note">
               A row whose SKU is already in the catalog only changes what that row fills in. Blank cells and
               skipped columns keep the card's current value (Cost, photos, notes and so on).
+              {" "}A row with no SKU is always added as a new card, so importing such a file twice makes copies.
             </div>
           )}
         </div>
