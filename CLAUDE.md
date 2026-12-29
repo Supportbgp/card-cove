@@ -86,6 +86,10 @@ They need the `SUPABASE_SERVICE_ROLE_KEY` repo secret and call production only.
 - `catalog_history` logs every catalog change by trigger, SQL Editor
   included, with the whole row on delete (inline images excluded), so a
   deleted card can be restored. It starts in November 2026.
+- **Deletes can be undone** (`useDeletes`): Undo in the toast, or Restore in
+  Change history. Restoring never overwrites a card that's in the catalog,
+  and deleting warns when no copy would be left (→ history "Undo and
+  restore deleted cards").
 - **Every async confirm button needs a `saving` guard** (disabled and
   relabeled). Unguarded ones saved whole batches twice.
 - Once a quote or opening is sent to Sorting it stays sent (phase25

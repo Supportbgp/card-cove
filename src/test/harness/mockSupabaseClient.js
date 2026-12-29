@@ -110,6 +110,19 @@ function publicWantList(db) {
       ({ id, game, name, set_name, number, rarity, printing, condition, image_url, created_at }));
 }
 
+// The real database logs every catalog change with a trigger
+// (phase22_catalog_history.sql). Only deletes are mirrored here, for the
+// undo/restore tests: the whole row, minus the inline pictures.
+function logDeletes(db, removed) {
+  const history = db.catalog_history || (db.catalog_history = []);
+  for (const { image_data, photo_data, last_updated, ...changes } of removed) {
+    history.push({
+      id: history.length + 1001, sku: changes.sku, name: changes.name || '', action: 'delete',
+      changes, changed_by: 'harness', changed_at: new Date().toISOString(),
+    });
+  }
+}
+
 function execute(table, op, filters, single, order, range) {
   // A test can make the next N writes fail as if the connection dropped
   // (window.__HARNESS_FAIL_WRITES__), the way postgrest-js reports it.
@@ -159,6 +172,8 @@ function execute(table, op, filters, single, order, range) {
           row = { ...row, opening_number: (db.openings || []).length + 1 };
         }
         rows.push(row);
+      } else if (op.ignoreDuplicates) {
+        continue; // the row that's already there is left alone
       } else {
         // Like Postgres's upsert, an update only changes the columns sent;
         // the rest (e.g. quote_number, which the app never sends) is kept.
@@ -181,6 +196,7 @@ function execute(table, op, filters, single, order, range) {
   if (op.type === 'delete') {
     const removed = rows.filter((r) => matchesFilters(r, filters));
     db[table] = rows.filter((r) => !matchesFilters(r, filters));
+    if (table === 'catalog') logDeletes(db, removed);
     if (op.returning) return { data: single ? removed[0] ?? null : removed, error: null };
     return { data: null, error: null };
   }
@@ -201,7 +217,7 @@ function makeBuilder(table) {
       if (op.type !== 'select') op = { ...op, returning: true };
       return builder;
     },
-    upsert(payload) { op = { type: 'upsert', payload }; return builder; },
+    upsert(payload, opts) { op = { type: 'upsert', payload, ignoreDuplicates: !!(opts && opts.ignoreDuplicates) }; return builder; },
     insert(payload) { op = { type: 'insert', payload }; return builder; },
     update(payload) { op = { type: 'update', payload }; return builder; },
     delete() { op = { type: 'delete' }; return builder; },

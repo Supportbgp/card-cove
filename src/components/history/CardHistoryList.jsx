@@ -4,8 +4,8 @@ const ACTION_LABELS = { insert: 'Added', update: 'Changed', delete: 'Deleted' };
 
 // A list of catalog_history entries (CLAUDE.md "Change history and safer
 // saves"). `showCard` adds the card's name and SKU to each entry, for the
-// catalog-wide window.
-export default function CardHistoryList({ entries, showCard = false, emptyText = 'No changes recorded yet.' }) {
+// catalog-wide window. `renderActions(entry)` adds buttons to an entry.
+export default function CardHistoryList({ entries, showCard = false, renderActions, emptyText = 'No changes recorded yet.' }) {
   if (!entries.length) return <p className="history-empty">{emptyText}</p>;
   return (
     <ol className="history-list">
@@ -20,6 +20,7 @@ export default function CardHistoryList({ entries, showCard = false, emptyText =
           <ul className="history-changes">
             {describeHistory(e).map((line, i) => <li key={i}>{line}</li>)}
           </ul>
+          {renderActions && renderActions(e)}
         </li>
       ))}
     </ol>

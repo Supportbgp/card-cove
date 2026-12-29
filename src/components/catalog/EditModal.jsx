@@ -9,6 +9,7 @@ import LocationPicker from '../LocationPicker.jsx';
 import SelectWithCustom from '../SelectWithCustom.jsx';
 import { formatMoney, formatPctChange, alertConditionNote } from '../../lib/priceAlertUtils.js';
 import PriceAlertMatch from '../PriceAlertMatch.jsx';
+import DeleteMessage from './DeleteMessage.jsx';
 
 // A flat condition percentage is a population average, not this specific
 // card's real going rate — the higher the NM price, the bigger the dollar
@@ -360,7 +361,7 @@ export default function EditModal({ card, template, catalog, locations, multipli
 
   async function handleDelete() {
     if (!card) { onClose(); return; }
-    if (!(await showConfirm("Delete this item from the catalog? This can't be undone."))) return;
+    if (!(await showConfirm(<DeleteMessage cards={[card]} catalog={catalog} />, 'Delete this item?', { confirmLabel: 'Delete' }))) return;
     await onDelete(card.sku);
   }
 

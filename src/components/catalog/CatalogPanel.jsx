@@ -6,10 +6,11 @@ import CatalogTable from './CatalogTable.jsx';
 import EditModal from './EditModal.jsx';
 import ReportLossModal from './ReportLossModal.jsx';
 import SellQuantityModal from './SellQuantityModal.jsx';
+import DeleteMessage from './DeleteMessage.jsx';
 import { useUI } from '../../context/UIContext.jsx';
 
 export default function CatalogPanel({
-  catalog, onSaveCard, onDeleteCard, onBatchDelete, onBatchSell, onSellPartial, onTogglePlatformStatus, multipliers,
+  catalog, onSaveCard, onDeleteCards, onBatchSell, onSellPartial, onTogglePlatformStatus, multipliers,
   priceAlertsBySku = new Map(), editRequest = null, onEditRequestHandled = () => {},
   quotes = [], onOpenQuote = () => {},
   openings = [], onOpenOpening = () => {},
@@ -117,11 +118,16 @@ export default function CatalogPanel({
   }
 
   async function handleBatchDelete() {
-    const count = selectedSkus.size;
-    if (!count) return;
-    if (!(await showConfirm(`Delete ${count} selected item(s)? This can't be undone.`))) return;
-    await onBatchDelete(selectedSkus);
+    const cards = catalog.filter(c => selectedSkus.has(c.sku));
+    if (!cards.length) return;
+    if (!(await showConfirm(
+      <DeleteMessage cards={cards} catalog={catalog} />,
+      cards.length === 1 ? 'Delete this item?' : `Delete ${cards.length} items?`,
+      { confirmLabel: 'Delete' },
+    ))) return;
+    // Cleared first, so the bar's Delete can't be tapped again meanwhile.
     setSelectedSkus(new Set());
+    await onDeleteCards(cards.map(c => c.sku));
   }
 
   async function handleBatchSell() {
@@ -227,7 +233,7 @@ export default function CatalogPanel({
           priceAlert={editingSku ? priceAlertsBySku.get(editingSku) : null}
           onClose={closeEdit}
           onSave={async (record, prevSku, opened) => { await onSaveCard(record, prevSku, opened); closeEdit(); }}
-          onDelete={async (sku) => { await onDeleteCard(sku); closeEdit(); }}
+          onDelete={async (sku) => { closeEdit(); await onDeleteCards([sku]); }}
         />
       )}
       {lossCard && (

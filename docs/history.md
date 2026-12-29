@@ -7343,3 +7343,31 @@ discipline this file already follows everywhere else.
   - None of these audit the whole codebase. Run a full-codebase security
     review after big features (new tables, new public pages, new Edge
     Functions) and at least once a quarter.
+
+## Undo and restore deleted cards
+
+A clean-up of duplicates on 2026-12-15 deleted both copies of 70 cards. The
+question only said "Delete N items?", nothing offered a way back, and it took
+SQL to restore them two weeks later (2026-12-29).
+
+- **Warning** (`deleteImpact`, `DeleteMessage.jsx`): the question names cards
+  whose every copy is selected, and says which others are the only one in
+  stock. A copy is the same type, game, name and set, unsold and with
+  quantity. Condition and binder don't matter; a slab isn't a copy of a raw
+  card.
+- **Undo** in the toast after deleting. It puts back the row the database
+  deleted (read from `catalog_history`), not this device's copy, which may be
+  out of date. Uploaded pictures come from the device, since the history
+  doesn't keep them. While saves are waiting offline, the device's copy is
+  used.
+- **Restore** in Change history, one card or several ("Only deleted cards").
+  Only a card's latest delete can be restored. It warns when the card is
+  already in stock, or picked twice, so restoring can't quietly bring the
+  duplicates back. Changing a SKU also logs a delete of the old one, which
+  the same warning covers.
+- Both insert with `ignoreDuplicates`, so a repeat or a replay from the retry
+  queue never overwrites a card. A link to a quote or opening deleted since
+  is dropped, or the database would refuse the card.
+- Not covered: "Reset all data" and an Import "Replace" have no Undo button.
+  Their cards can be restored from Change history, 300 at a time.
+- No migration and no Edge Function change.

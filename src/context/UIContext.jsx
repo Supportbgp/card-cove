@@ -38,7 +38,7 @@ export function UIProvider({ children }) {
 
   const showConfirm = useCallback((message, title, opts) => {
     return new Promise((resolve) => {
-      setConfirmState({ message, title, requirePassword: !!(opts && opts.requirePassword), resolve });
+      setConfirmState({ message, title, ...opts, resolve });
     });
   }, []);
 
@@ -57,7 +57,9 @@ export function UIProvider({ children }) {
         <ConfirmModal
           message={confirmState.message}
           title={confirmState.title}
-          requirePassword={confirmState.requirePassword}
+          requirePassword={!!confirmState.requirePassword}
+          confirmLabel={confirmState.confirmLabel}
+          safe={confirmState.safe}
           onResolve={(result) => { confirmState.resolve(result); setConfirmState(null); }}
         />
       )}

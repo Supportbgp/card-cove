@@ -60,7 +60,7 @@ export function rowToCard(r) {
   });
 }
 
-function cardToRow(c) {
+export function cardToRow(c) {
   const row = {
     sku: c.sku, name: c.name, set_name: c.set, game: c.game, condition: c.condition,
     printing: c.printing, rarity: c.rarity, qty: c.qty, price: c.price, notes: c.notes,
@@ -195,10 +195,11 @@ export async function dbDeleteCard(sku, toast) {
   await runWrite({ table: 'catalog', action: 'delete', match: { sku }, label: 'Deleting an item' }, reportTo(toast));
 }
 
+// Returns { ok, queued }, so the caller can tell a refused delete apart.
 export async function dbDeleteCards(skus, toast) {
   const list = Array.from(skus);
-  if (!list.length) return;
-  await runWrite({ table: 'catalog', action: 'delete', matchIn: { column: 'sku', values: list }, label: `Deleting ${list.length} item(s)` }, reportTo(toast));
+  if (!list.length) return { ok: true, queued: false };
+  return runWrite({ table: 'catalog', action: 'delete', matchIn: { column: 'sku', values: list }, label: `Deleting ${list.length} item(s)` }, reportTo(toast));
 }
 
 export async function dbClearCatalog(toast) {
@@ -938,9 +939,11 @@ export async function dbLoadCardHistory(sku, toast) {
 }
 
 // The latest changes across the catalog, optionally only cards whose name,
-// SKU or binder matches `search`. Includes deleted cards.
-export async function dbLoadRecentHistory(search, toast, limit = 300) {
+// SKU or binder matches `search`. Includes deleted cards; `deletedOnly`
+// lists nothing else.
+export async function dbLoadRecentHistory(search, toast, { deletedOnly = false, limit = 300 } = {}) {
   let q = supabaseClient.from('catalog_history').select('*').order('changed_at', { ascending: false }).limit(limit);
+  if (deletedOnly) q = q.eq('action', 'delete');
   // Each value is double-quoted, since names can hold characters PostgREST
   // reserves in or() (dots, colons: "Monkey.D.Luffy"); quotes, backslashes
   // and the structural characters are dropped from what was typed.

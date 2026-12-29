@@ -20,8 +20,8 @@ function makeCard(overrides = {}) {
 
 function baseProps(overrides = {}) {
   return {
-    catalog: [], onSaveCard: vi.fn(), onDeleteCard: vi.fn(),
-    onBatchDelete: vi.fn(), onBatchSell: vi.fn(), onTogglePlatformStatus: vi.fn(),
+    catalog: [], onSaveCard: vi.fn(), onDeleteCards: vi.fn(),
+    onBatchSell: vi.fn(), onTogglePlatformStatus: vi.fn(),
     multipliers: {},
     ...overrides,
   };
